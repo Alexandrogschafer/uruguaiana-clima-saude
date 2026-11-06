@@ -10,6 +10,10 @@ recente_diario) é publicada sem corte, com "provisorio": true: aqui se confere 
 de 2026, que o consolidado continua terminando em 30/09/2026, que nenhuma máxima anual muda, que o rótulo
 provisório está no produto e que o JSON tem menos de 100 kB.
 
+Rodada A10: janela de 12 meses até o último dia completo (janela_grafico), dia parcial (menos leituras que o limiar
+tirado da mediana dos dias anteriores) fora da linha, média diária no produto, maior leitura do período = máximo
+das leituras da janela, rotulada "maior leitura do período (provisória)", e o aviso novo do evento (AVISO_ANALISE).
+
 Uso: python scripts/paineis/test_rio.py
 """
 
@@ -69,14 +73,14 @@ class Trava(unittest.TestCase):
         linha, avisos = R.ultima_leitura(t, ev, date(2026, 10, 19))
         self.assertEqual(linha["estado"], "evento_em_curso")
         self.assertTrue(all(linha[k] is None for k in ("data_hora", "nivel_cm", "vazao_m3s", "idade_dias")))
-        self.assertEqual(avisos[0], {"tipo": "evento_em_curso", "texto": R.AVISO_PREPARACAO})
+        self.assertEqual(avisos[0], {"tipo": "evento_em_curso", "texto": R.AVISO_ANALISE})
         # evento que começa em outubro de 2026: a série termina em 30/09/2026, sem nenhum dia de outubro
         self.assertEqual(R.fim_da_serie(ev), "2026-10-01")
         d = R.diario(t, R.fim_da_serie(ev))
         self.assertEqual(d[-1]["dia"], "2026-09-30")
         self.assertFalse(any(r["dia"] >= "2026-10-01" for r in d))
         self.assertTrue(all(r["nivel_medio_cm"] <= R.LIMIAR_CM for r in d))
-        self.assertEqual(R.aviso_corte(R.fim_da_serie(ev)), "série até 30/09/2026; " + R.AVISO_PREPARACAO)
+        self.assertEqual(R.aviso_corte(R.fim_da_serie(ev)), "série até 30/09/2026. " + R.AVISO_ANALISE)
         texto = json.dumps([linha, avisos, d])
         self.assertFalse(any(c in texto for c in CAMPOS_PROIBIDOS))
 
@@ -117,7 +121,7 @@ class ProdutoPublicado(unittest.TestCase):
         self.assertEqual(d["dados"][-1]["dia"], "2026-09-30")
         self.assertEqual(d["dados_ate"], "2026-09-30")
         self.assertFalse(any(r["dia"] >= "2026-10-01" for r in d["dados"]))
-        self.assertIn("série até 30/09/2026; " + R.AVISO_PREPARACAO, [a["texto"] for a in d["avisos"]])
+        self.assertIn("série até 30/09/2026. " + R.AVISO_ANALISE, [a["texto"] for a in d["avisos"]])
         u = json.loads((pasta / f"{R.ids()['ult']}.json").read_text(encoding="utf-8"))
         self.assertTrue(all(v is None for k, v in u["dados"][0].items() if k != "estado"))
         m = json.loads((pasta / f"{R.ids()['max']}.json").read_text(encoding="utf-8"))
@@ -208,13 +212,15 @@ class TelemetriaPublicada(unittest.TestCase):
         self.assertEqual(R.AVISO_PROVISORIO, "dados de telemetria, não consolidados")
         self.assertRegex(d["ultima_leitura"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
         self.assertEqual(d["dados"][-1]["dia"], d["ultima_leitura"][:10])
-        self.assertEqual(d["dados"][0]["dia"], "2025-10-01")
+        self.assertEqual(d["dados"][0]["dia"], d["janela_grafico"]["inicio"])
         dias_pub = [r["dia"] for r in d["dados"]]
         self.assertTrue(any(x.startswith("2026-10") for x in dias_pub))
         if d["dados_ate"] >= "2026-11-01":
             self.assertTrue(any(x.startswith("2026-11") for x in dias_pub))
         mx = d["maxima_periodo"]
-        self.assertEqual(mx["nivel_cm"], max(r["nivel_max_cm"] for r in d["dados"] if r["nivel_max_cm"] is not None))
+        naj = [r for r in d["dados"] if r["dia"] >= d["janela_grafico"]["inicio"]]
+        self.assertEqual(mx["nivel_cm"], max(r["nivel_max_cm"] for r in naj if r["nivel_max_cm"] is not None))
+        self.assertEqual(mx["vazao_m3s"], max(r["vazao_max_m3s"] for r in naj if r["vazao_max_m3s"] is not None))
         chaves = {c["nome"] for c in d["colunas"]} | set(d) | set(mx)
         self.assertFalse([k for k in chaves if any(t in k for t in CAMPOS_PROIBIDOS + ("retorno", "recorr"))])
         meta = json.loads((self.pasta / f"{R.ids()['tel']}.json.json").read_text(encoding="utf-8"))
@@ -227,6 +233,7 @@ class TelemetriaPublicada(unittest.TestCase):
         self.assertEqual(d["dados_ate"], "2026-09-30")
         self.assertFalse(any(r["dia"] >= "2026-10-01" for r in d["dados"]))
         self.assertNotIn("clima", d["telas"])  # a tela de clima lê a telemetria
+        self.assertNotIn("cheia-saude", d["telas"])  # rodada A10: a cheia e saúde também
 
     def test_nenhuma_maxima_anual_muda(self):
         """Máximas anuais publicadas iguais às do último commit (se houver git) e sem 2026."""
@@ -242,8 +249,93 @@ class TelemetriaPublicada(unittest.TestCase):
     def test_tamanho_abaixo_de_100_kb(self):
         tam = (self.pasta / f"{R.ids()['tel']}.json").stat().st_size
         self.assertLess(tam, 100 * 1024)
-        # teto da janela: com 450 dias, ~200 bytes por dia, ainda abaixo do limite
-        self.assertLess(R.DIAS_MAX_TELEMETRIA * 205 + 6000, 100 * 1024)
+        # teto da janela: bytes por dia medidos no produto publicado; com DIAS_MAX_TELEMETRIA dias, ainda abaixo do limite
+        d = self.ler("tel")
+        por_dia = (tam - 8000) / len(d["dados"])
+        self.assertLess(R.DIAS_MAX_TELEMETRIA * por_dia + 8000, 100 * 1024)
+        self.assertGreaterEqual(R.DIAS_MAX_TELEMETRIA, 368)  # 12 meses (até 366 dias) e o dia parcial
+
+
+
+class JanelaDiaParcialMaiorLeitura(unittest.TestCase):
+    """Rodada A10: janela de 12 meses, dia parcial e maior leitura do período."""
+
+    def cenario(self, leituras_ultimo_dia: int):
+        # 96 leituras por dia (15 min) de 01/09/2025 a 05/11/2026; no dia 06/11 só as primeiras leituras_ultimo_dia
+        linhas = []
+        for d in pd.date_range("2025-09-01", "2026-11-06"):
+            n = leituras_ultimo_dia if d == pd.Timestamp("2026-11-06") else 96
+            for k in range(n):
+                nivel = 900.0 if pd.Timestamp("2026-10-10") <= d <= pd.Timestamp("2026-10-20") else 500.0
+                linhas.append({"codigo_estacao": R.ESTACAO, "data_hora": f"{d:%Y-%m-%d} {k // 4:02d}:{15 * (k % 4):02d}:00",
+                               "nivel_cm": nivel, "vazao_m3s": nivel * 10.0, "chuva_mm": 0.0})
+        t = pd.DataFrame(linhas)
+        t.loc[t["data_hora"] == "2026-10-16 14:45:00", ["nivel_cm", "vazao_m3s"]] = [1004.0, 18203.2]
+        t["dia"] = t["data_hora"].str[:10]
+        return t
+
+    def test_dia_parcial_e_janela(self):
+        t = self.cenario(31)
+        p = R.dia_parcial(t)
+        self.assertEqual((p["dia"], p["n_leituras"], p["limiar"], p["parcial"]), ("2026-11-06", 31, 86, True))
+        self.assertIn("86 leituras", p["criterio"])
+        j = R.janela_grafico(t, p)
+        # 12 meses até o último dia completo (05/11/2026): de 06/11/2025 a 05/11/2026
+        self.assertEqual(j, {"inicio": "2025-11-06", "fim": "2026-11-05", "meses": 12})
+        tel = R.telemetria_recente(t, j["inicio"])
+        self.assertEqual((tel[0]["dia"], tel[-1]["dia"]), ("2025-11-06", "2026-11-06"))
+        self.assertEqual(len([r for r in tel if r["dia"] <= j["fim"]]), 365)
+
+    def test_dia_completo_entra_na_janela(self):
+        t = self.cenario(96)
+        p = R.dia_parcial(t)
+        self.assertFalse(p["parcial"])
+        self.assertEqual(R.janela_grafico(t, p)["fim"], "2026-11-06")
+
+    def test_limiar_no_limite(self):
+        # 86 leituras = 90% de 96 arredondado para baixo: não é parcial; 85 é
+        self.assertFalse(R.dia_parcial(self.cenario(86))["parcial"])
+        self.assertTrue(R.dia_parcial(self.cenario(85))["parcial"])
+
+    def test_media_diaria_e_maior_leitura(self):
+        t = self.cenario(31)
+        j = R.janela_grafico(t, R.dia_parcial(t))
+        tel = R.telemetria_recente(t, j["inicio"])
+        d16 = next(r for r in tel if r["dia"] == "2026-10-16")
+        self.assertEqual(d16["nivel_medio_cm"], round((900.0 * 95 + 1004.0) / 96, 1))
+        mx = R.maxima_periodo(t, j["inicio"])
+        # maior leitura = máximo da série de leituras de 15 min na janela, com data e hora
+        naj = t[t["dia"] >= j["inicio"]]
+        self.assertEqual((mx["nivel_cm"], mx["nivel_data_hora"]), (float(naj["nivel_cm"].max()), "2026-10-16 14:45"))
+        self.assertEqual((mx["vazao_m3s"], mx["vazao_data_hora"]), (float(naj["vazao_m3s"].max()), "2026-10-16 14:45"))
+        self.assertEqual(R.ROTULO_MAIOR_LEITURA, "maior leitura do período (provisória)")
+        self.assertNotIn("pico", R.ROTULO_MAIOR_LEITURA)
+
+    def test_aviso_da_decisao(self):
+        t = self.cenario(31)
+        self.assertEqual(R.aviso_leituras(t, {"em_curso": True}),
+                         "Leituras provisórias da telemetria da ANA, atualizadas em 06/11/2026. A análise da cheia de outubro de 2026 será publicada após conferência.")
+        self.assertEqual(R.aviso_leituras(t, {"em_curso": False}), "Leituras provisórias da telemetria da ANA, atualizadas em 06/11/2026.")
+        self.assertNotIn("preparação", R.AVISO_ANALISE)
+
+    def test_produto_publicado(self):
+        d = json.loads((R.RAIZ / "data" / "paineis" / f"{R.ids()['tel']}.json").read_text(encoding="utf-8"))
+        j, p = d["janela_grafico"], d["dia_parcial"]
+        ult = d["dados"][-1]
+        self.assertEqual(p["dia"], ult["dia"])
+        self.assertEqual(p["parcial"], ult["n_leituras"] < p["limiar"])
+        self.assertEqual(j["fim"], d["dados"][-2]["dia"] if p["parcial"] else ult["dia"])
+        ini = (pd.Timestamp(j["fim"]) - pd.DateOffset(months=12) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        self.assertEqual(j["inicio"], ini)
+        g = d["graficos"]
+        self.assertEqual((g["nivel"]["titulo"], g["vazao"]["titulo"]), ("Nível do rio Uruguai em Uruguaiana", "Vazão do rio Uruguai em Uruguaiana"))
+        self.assertEqual(g["nivel"]["subtitulo"], "média diária · últimos 12 meses · estação ANA 77150000")
+        self.assertEqual((g["nivel"]["unidade"], g["vazao"]["unidade"]), ("cm", "m³/s"))
+        self.assertNotRegex(g["vazao"]["descricao"], r"curva|calculad")  # o metadado da ANA não diz como a vazão é calculada
+        self.assertIn("data_acesso", d)
+        textos = [a["texto"] for a in d["avisos"]]
+        self.assertTrue(any(x.startswith("Leituras provisórias da telemetria da ANA, atualizadas em ") for x in textos))
+        self.assertFalse(any("preparação" in x for x in textos))
 
 
 if __name__ == "__main__":

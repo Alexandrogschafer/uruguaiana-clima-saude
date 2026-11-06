@@ -407,6 +407,12 @@ CAMPOS_DATA_LINHA = ("dia", "data", "data_hora", "inicio", "fim")
 # provisória; é a única exceção à regra n, e só enquanto tiver "provisorio": true e o aviso de telemetria
 TELEMETRIA_PROVISORIA = {"rio_ana-77150000_telemetria-recente_diario.json"}
 AVISO_TELEMETRIA = "dados de telemetria, não consolidados"
+# rodada A10: termos que não podem aparecer ligados à cheia de outubro de 2026 (as cotas do SGB têm tempo de retorno
+# próprio, que não é do evento); nos textos da telemetria nenhum deles aparece
+RE_PICO_EVENTO_TERMO = re.compile(r"\bpico\b|máxima do evento|tempo de retorno", re.I)
+RE_PICO_EVENTO = re.compile(r"(\bpico\b|máxima do evento|tempo de retorno)[^.\n]{0,80}(outubro de 2026|cheia de outubro)|"
+                            r"(outubro de 2026|cheia de outubro)[^.\n]{0,80}(\bpico\b|máxima do evento|tempo de retorno)", re.I)
+TELAS_RIO = ("dashboards/cheia-saude.html", "dashboards/clima.html", "index.html", "js/paineis/grafico-rio.js", "js/paineis/componentes.js")
 TERMOS_RECORRENCIA = ("retorno", "recorr", "recorde", "histor")
 
 
@@ -421,6 +427,15 @@ def telemetria_provisoria_ok(nome: str, d: dict) -> list[str]:
     ruins = sorted(k for k in chaves if any(t in k for t in TERMOS_EVENTO + TERMOS_RECORRENCIA))
     if ruins:
         falhas.append(f"{nome}: campos de pico, duração, posição ou recorrência {ruins}")
+    # rodada A10: a maior leitura do período só entra rotulada como provisória, nunca como pico ou máxima do evento
+    if d.get("maxima_periodo"):
+        rot = str(d.get("rotulo_maxima", ""))
+        if "provisória" not in rot or RE_PICO_EVENTO_TERMO.search(rot):
+            falhas.append(f"{nome}: maior leitura do período sem o rótulo \"provisória\" ou com pico/máxima do evento: \"{rot}\"")
+    textos = [v for _, _, v in _walk({k: v for k, v in d.items() if k != "dados"}) if isinstance(v, str)]
+    ruins_txt = [t for t in textos if RE_PICO_EVENTO_TERMO.search(t)]
+    if ruins_txt:
+        falhas.append(f"{nome}: texto com pico, máxima do evento ou tempo de retorno {ruins_txt[:3]}")
     return falhas
 
 
@@ -534,6 +549,20 @@ def regra_n(prods) -> list[str]:
             m = RE_DATA_ISO.match(v)
             if m and m.group(1) >= INICIO_EVENTO:
                 falhas.append(f"{f.relative_to(RAIZ)}: {caminho} = {v}")
+                break
+    # rodada A10: nenhum "pico", "máxima do evento" ou "tempo de retorno" ligado à cheia de outubro de 2026 nas telas,
+    # no componente dos gráficos do rio e nos textos dos produtos (o tempo de retorno das cotas do SGB não é do evento)
+    for rel in TELAS_RIO:
+        f = RAIZ / rel
+        if f.exists() and RE_PICO_EVENTO.search(f.read_text(encoding="utf-8")):
+            falhas.append(f"{rel}: pico, máxima do evento ou tempo de retorno ligado à cheia de outubro de 2026")
+    comp = RAIZ / "js" / "paineis" / "grafico-rio.js"
+    if comp.exists() and RE_PICO_EVENTO_TERMO.search(re.sub(r"/\*[\s\S]*?\*/|//[^\n]*", "", comp.read_text(encoding="utf-8"))):
+        falhas.append("js/paineis/grafico-rio.js: pico, máxima do evento ou tempo de retorno no código do gráfico do rio")
+    for p, d in prods:
+        for _, _, v in _walk(d):
+            if isinstance(v, str) and RE_PICO_EVENTO.search(v):
+                falhas.append(f"{p.name}: texto com pico, máxima do evento ou tempo de retorno ligado à cheia de outubro de 2026")
                 break
     # portal: textos do mapa sem números da cheia de outubro
     for f in [RAIZ / "mapa.html", RAIZ / "index.html", *sorted((RAIZ / "js").glob("*.js"))]:

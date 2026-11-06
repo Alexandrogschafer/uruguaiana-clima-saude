@@ -46,9 +46,27 @@ const trNaFrase = (r, lim) => {
   const c = r.tr_anos_camada, d = r.tr_anos_documento;
   return d != null && c !== d && Math.abs(c - d) < lim ? `cerca de ${fmtInt(Math.round((c + d) / 2))} anos` : `${dec1(c)} anos`;
 };
-// telemetria do rio na tela de clima: últimos 365 dias corridos até o último dia; provisório = depois de fim_serie_ana
-const rioJanela = (pr) => { const fim = diaNum(pr.meta.dados_ate); return pr.dados.filter((r) => diaNum(r.dia) > fim - 365); };
+// telemetria do rio (rodada A10): os gráficos de nível e vazão mostram a média diária na janela de 12 meses do produto
+// (janela_grafico, até o último dia completo); a tabela do clima vai até a última leitura (inclui o dia parcial).
+// Provisório = dia depois de fim_serie_ana (fim da série histórica publicada pela ANA)
+const rioJanela = (pr) => pr.dados.filter((r) => r.dia >= pr.meta.janela_grafico.inicio);
+const rioGrafico = (pr) => pr.dados.filter((r) => r.dia >= pr.meta.janela_grafico.inicio && r.dia <= pr.meta.janela_grafico.fim);
 const rioProvisorio = (pr, r) => pr.meta.provisorio === true && (!pr.meta.fim_serie_ana || r.dia > pr.meta.fim_serie_ana);
+// dicas (um ponto a cada 7 dias e o último; x em dias corridos), rótulos do último ponto e legendas dos dois gráficos
+// do rio (js/paineis/grafico-rio.js), iguais nas telas de cheia e saúde e de clima
+const rioDicas = (pr) => {
+  const g = pr.meta.graficos, fc = pr.meta.fonte_curta;
+  const am = rioGrafico(pr).filter((r, i, a) => i % 7 === 0 || i === a.length - 1);
+  const prov = (r) => (rioProvisorio(pr, r) ? " provisório" : "");
+  const f = (k) => am.filter((r) => r[g[k].campo] !== null).map((r) => [dataBR(r.dia), [[`${fmtInt(r[g[k].campo])} ${g[k].unidade}`, `${g[k].serie} · ${fc}${prov(r)}`]], diaNum(r.dia)]);
+  return { nivel: f("nivel"), vazao: f("vazao") };
+};
+const rioFinais = (pr) => {
+  const u = rioGrafico(pr).slice(-1)[0], dm = `${u.dia.slice(8, 10)}/${u.dia.slice(5, 7)}`;
+  return { nivel: [`${fmtInt(u.nivel_medio_cm)} cm · ${dm}`], vazao: [`${fmtInt(u.vazao_media_m3s)} m³/s · ${dm}`] };
+};
+const LEGENDA_PROVISORIA = "Leitura provisória da telemetria", LEGENDA_COTAS = "Cotas das manchas de inundação do SGB (referência)";
+const rioLegendas = (pr) => ({ nivel: [rotC(pr, "nivel_medio_cm"), LEGENDA_PROVISORIA, LEGENDA_COTAS], vazao: [rotC(pr, "vazao_media_m3s"), LEGENDA_PROVISORIA] });
 // nome do sistema (rodada A4): <title> esperado de cada tela, montado de config/identidade.json; <Tela> é o
 // nome da dimensão ou do cruzamento em config/textos_inicio.json
 const NOME_SISTEMA = JSON.parse(fs.readFileSync(path.join(RAIZ, "config", "identidade.json"), "utf8")).nome_sistema;
@@ -84,25 +102,21 @@ const TELAS = {
       mensal: "clima_precipitacao-merge_serie_mensal",
       queim: "queimadas_inpe_serie_anual",
       rio: "rio_ana-77150000_telemetria-recente_diario",
+      cotas: "inundacao_sgb_cotas",
       tabela: "clima_tabela_serie_anual",
     },
     // dica esperada em cada ponto: [rótulo do eixo, [[valor, nome da série], ...]]
     graficos: (p) => {
       const fc = (k) => p[k].meta.fonte_curta;
       const meses = p.mensal.dados.slice(-60);
-      // rio: telemetria, últimos 365 dias até a última leitura: um ponto a cada 7 dias e o último (x em dias corridos);
-      // a dica de dia provisório termina com "provisório"
-      const rio = rioJanela(p.rio);
-      const amostraRio = rio.filter((r, i, a) => i % 7 === 0 || i === a.length - 1);
-      const prov = (r) => (rioProvisorio(p.rio, r) ? " provisório" : "");
+      // rio: média diária da telemetria na janela de 12 meses (rioDicas); a dica de dia provisório termina com "provisório"
       return {
         "precip-anual": p.precip.dados.map((r) => [r.ano, [[fmtInt(r.merge_mm), `mm · ${fc("precip")}`]]]),
         calor: p.anual.dados.map((r) => [r.ano, [[fmtInt(r.dias_calor_extremo), `dias · ${fc("anual")}`]]]),
         "temp-anual": p.anual.dados.map((r) => [r.ano, [[fmt1(r.temp_media_anual) + "°C", `Temperatura média · ${fc("anual")}`]]]),
         "precip-mensal": meses.map((r) => [r.periodo.slice(2), [[fmtInt(r.precipitacao_mm) + "mm", `Precipitação · ${fc("mensal")}`]]]),
         comparacao: p.precip.dados.map((r) => [r.ano, [[fmtInt(r.merge_mm), fc("precip")], [fmtInt(r.a809_mm), p.precip.meta.fonte_curta_comparacao]]]),
-        nivel: amostraRio.map((r) => [diaTxt(diaNum(r.dia)), [[fmtInt(r.nivel_max_cm), `Nível máximo do dia (cm) · ${fc("rio")}${prov(r)}`]], diaNum(r.dia)]),
-        vazao: amostraRio.map((r) => [diaTxt(diaNum(r.dia)), [[fmtInt(r.vazao_max_m3s), `Vazão máxima do dia (m³/s) · ${fc("rio")}${prov(r)}`]], diaNum(r.dia)]),
+        ...rioDicas(p.rio),
         queimadas: p.queim.dados.map((r) => [r.ano, [[fmtInt(r.focos), `focos · ${fc("queim")}`]]]),
       };
     },
@@ -126,15 +140,14 @@ const TELAS = {
         "temp-anual": [fmt1(ult(p.anual.dados).temp_media_anual) + "°C"],
         "precip-mensal": [fmtInt(ult(p.mensal.dados).precipitacao_mm) + "mm"],
         comparacao: [fmtInt(ult(p.precip.dados).merge_mm), fmtInt(ult(p.precip.dados).a809_mm)],
-        nivel: [fmtInt(ult(p.rio.dados).nivel_max_cm)],
-        vazao: [fmtInt(ult(p.rio.dados).vazao_max_m3s)],
+        ...rioFinais(p.rio),
         "precip-anual": barras(p.precip.dados.map((r) => r.merge_mm), fmtInt),
         calor: barras(p.anual.dados.map((r) => r.dias_calor_extremo), fmtInt),
         queimadas: barras(p.queim.dados.map((r) => r.focos), fmtInt),
       };
     },
-    extras: async (browser, base, prod) => testesExtrasClima(browser, base, prod),
-    legendas: (p) => ({ comparacao: [p.precip.meta.fonte_curta, p.precip.meta.fonte_curta_comparacao] }),
+    extras: async (browser, base, prod) => [...await testesExtrasClima(browser, base, prod), ...await testesGraficosRio(browser, base, prod, "dashboards/clima.html")],
+    legendas: (p) => ({ comparacao: [p.precip.meta.fonte_curta, p.precip.meta.fonte_curta_comparacao], ...rioLegendas(p.rio) }),
   },
   saude: {
     pagina: "dashboards/saude.html",
@@ -330,25 +343,21 @@ const TELAS = {
   },
   "cheia-saude": {
     pagina: "dashboards/cheia-saude.html",
-    produtos: { maximas: "rio_ana-77150000_maximas-anuais", diario: "rio_ana-77150000_ultimos-365-dias_diario", cotas: "inundacao_sgb_cotas",
+    produtos: { maximas: "rio_ana-77150000_maximas-anuais", cotas: "inundacao_sgb_cotas",
                 unidades: "inundacao_sgb_unidades-cotas", setor: "setorizacao-risco_sgb_2014_setor", bater: "areas-de-risco_ibge_2018_bater",
                 rio: "rio_ana-77150000_telemetria-recente_diario" },
     recolhiveis: ["det-filtros", "det-unidades", "det-delimitacoes", "det-espera"],
     kpis: () => [],
     graficos: (p) => {
-      const fm = p.maximas.meta.fonte_curta, fd = p.diario.meta.fonte_curta;
-      // série diária: um ponto a cada 7 dias e o último (x explícito em dias corridos)
-      const amostra = p.diario.dados.filter((r, i, a) => i % 7 === 0 || i === a.length - 1);
+      const fm = p.maximas.meta.fonte_curta;
+      // nível e vazão (rodada A10): telemetria recente, média diária na janela de 12 meses (rioDicas)
       return {
         maximas: p.maximas.dados.map((r) => [r.ano, [[r.maximo_cm === null ? "—" : fmtInt(r.maximo_cm), `Máxima anual (cm) · ${fm}`]]]),
-        nivel: amostra.map((r) => [diaTxt(diaNum(r.dia)), [[fmtInt(r.nivel_medio_cm), `Nível médio do dia (cm) · ${fd}`]], diaNum(r.dia)]),
-        vazao: amostra.map((r) => [diaTxt(diaNum(r.dia)), [[fmtInt(r.vazao_media_m3s), `Vazão média do dia (m³/s) · ${fd}`]], diaNum(r.dia)]),
+        ...rioDicas(p.rio),
       };
     },
-    rotulosFinais: (p) => {
-      const u = p.diario.dados[p.diario.dados.length - 1];
-      return { nivel: [fmtInt(u.nivel_medio_cm)], vazao: [fmtInt(u.vazao_media_m3s)], maximas: [] };
-    },
+    rotulosFinais: (p) => ({ ...rioFinais(p.rio), maximas: [] }),
+    legendas: (p) => rioLegendas(p.rio),
     tabelas: (p) => {
       const sup = (pr, i, c) => (pr.meta.suprimidos || []).some((s) => s.linha === i && s.campo === c);
       const n = (pr, r, i, c) => (sup(pr, i, c) ? "<5" : r[c] === null ? "—" : fmtInt(r[c]));
@@ -362,7 +371,8 @@ const TELAS = {
         tabelaBater: p.bater.dados.map((r) => [r.area_bater, tx(r.origem), tx(r.observacao)]),
       };
     },
-    extras: async (browser, base, prod) => [...await testesExtrasCheia(browser, base, prod), ...await testeAberturaCheia(browser, base, prod)],
+    extras: async (browser, base, prod) => [...await testesExtrasCheia(browser, base, prod), ...await testeAberturaCheia(browser, base, prod),
+      ...await testesGraficosRio(browser, base, prod, "dashboards/cheia-saude.html")],
   },
   inicio: {
     pagina: "index.html",
@@ -378,7 +388,7 @@ const TELAS = {
         .map((r) => `${r.prefixo || ""}${r.valor}${r.unidade || ""}`));
     },
     graficos: () => ({}), tabelas: () => ({}),
-    extras: async (browser, base, prod) => testesExtrasInicio(browser, base, prod),
+    extras: async (browser, base, prod) => [...await testesExtrasInicio(browser, base, prod), ...await testeSemPreparacao(browser, base, "index.html")],
   },
   catalogo: {
     pagina: "dashboards/catalogo.html",
@@ -739,11 +749,12 @@ async function testesExtrasClima(browser, base, prod) {
   const janelaDias = rioJanela(rio);
   const atualizado = (m.ultima_leitura || "").replace(/^\d{4}-(\d{2})-(\d{2}).*$/, "$2/$1");
   const dh = (s) => (s ? `${dataBR(s)} ${s.slice(11, 16)}` : "—");
-  const janela = `${m.fonte_curta} · ${dataBR(janelaDias[0].dia)} a ${dataBR(janelaDias[janelaDias.length - 1].dia)}`;
+  const janela = `${m.fonte_curta} · ${dataBR(m.janela_grafico.inicio)} a ${dataBR(m.janela_grafico.fim)}`;
   const avisosEsperados = m.avisos.filter((a) => ["preliminar", "evento_em_curso"].includes(a.tipo) || a.texto.startsWith("não é dado")).map((a) => a.texto);
   const d = rio.dados[rio.dados.length - 1];
   const mx = m.maxima_periodo;
-  const maximaEsperada = `Máxima do período (${dataBR(m.periodo.inicio)} a ${dataBR(m.periodo.fim)}), leitura de telemetria: nível ${fmtInt(mx.nivel_cm)} cm em ${dh(mx.nivel_data_hora)} · vazão ${fmtInt(mx.vazao_m3s)} m³/s em ${dh(mx.vazao_data_hora)} · provisório`;
+  // rodada A10: "Maior leitura do período (provisória)", rótulo do produto; nunca "pico" nem "máxima do evento"
+  const maximaEsperada = `Maior leitura do período (provisória), de ${dataBR(m.janela_grafico.inicio)} a ${dataBR(m.periodo.fim)}: nível ${fmtInt(mx.nivel_cm)} cm em ${dh(mx.nivel_data_hora)} · vazão ${fmtInt(mx.vazao_m3s)} m³/s em ${dh(mx.vazao_data_hora)}`;
   const ultimaEsperada = `Última leitura: ${dh(m.ultima_leitura)} · nível ${fmtInt(d.nivel_ultimo_cm)} cm · vazão ${fmtInt(d.vazao_ultima_m3s)} m³/s · provisório`;
   const nProv = janelaDias.filter((r) => rioProvisorio(rio, r)).length;
   for (const largura of [1280, 390]) {
@@ -793,7 +804,7 @@ async function testesExtrasClima(browser, base, prod) {
     if (r.dias.length !== janelaDias.length || iso(r.dias[0]) !== m.dados_ate) falhas.push(`tabela: ${r.dias.length} linhas, primeira ${r.dias[0]}`);
     if (r.situacao.filter((x) => x === "provisório").length !== nProv) falhas.push("coluna Situação difere de fim_serie_ana");
     if (m.dados_ate >= "2026-11-01" && !(r.dias.some((x) => iso(x).startsWith("2026-10")) && r.dias.some((x) => iso(x).startsWith("2026-11")))) falhas.push("tabela sem outubro e novembro de 2026");
-    res.push({ nome: `clima: cartões do rio na telemetria provisória, última leitura ${dh(m.ultima_leitura)}, máxima do período, rótulo e dica "provisório" (${largura} px)`, ok: !falhas.length && erros.length === 0, detalhe: falhas.concat(erros).join(" | ") });
+    res.push({ nome: `clima: cartões do rio na telemetria provisória, última leitura ${dh(m.ultima_leitura)}, maior leitura do período (provisória), rótulo e dica "provisório" (${largura} px)`, ok: !falhas.length && erros.length === 0, detalhe: falhas.concat(erros).join(" | ") });
     await ctx.close();
   }
   return res;
@@ -1018,6 +1029,129 @@ async function testeAberturaCheia(browser, base, prod) {
     txt.startsWith("Até onde o rio chega e o que isso significa para as unidades de saúde? ") && erros.length === 0, detalhe: txt }];
 }
 
+// ------------------------------------------------------------------ gráficos do rio (rodada A10)
+// Nível e vazão nas telas de cheia e saúde e de clima (js/paineis/grafico-rio.js): título que diz o que é, subtítulo,
+// descrição do produto, unidade no eixo e nos rótulos, janela de 12 meses até o último dia completo (dia parcial
+// fora da linha, só como última leitura), faixa provisória só depois de fim_serie_ana (31/05/2026), cotas do SGB
+// dentro da faixa do eixo (as de cima na nota), "maior leitura do período (provisória)" sem "pico", tom neutro
+// (nem "alerta" nem "risco"), dica por teclado e o aviso da decisão A10; nenhum "números em preparação".
+const AVISO_ANALISE = "A análise da cheia de outubro de 2026 será publicada após conferência.";
+const SUBTITULO_RIO = "média diária · últimos 12 meses · estação ANA 77150000";
+const TITULOS_RIO = { nivel: "Nível do rio Uruguai em Uruguaiana", vazao: "Vazão do rio Uruguai em Uruguaiana" };
+const EIXOS_RIO = { nivel: "Nível (cm)", vazao: "Vazão (m³/s)" };
+async function testesGraficosRio(browser, base, prod, pagina) {
+  const res = [], rio = prod.rio, m = rio.meta, g = m.graficos, jan = m.janela_grafico, mx = m.maxima_periodo, nomeTela = pagina.split("/").pop().replace(".html", "");
+  const cotas = JSON.parse(fs.readFileSync(path.join(RAIZ, "data", "paineis", "inundacao_sgb_cotas.json"), "utf8")).dados.map((r) => r.cota_cm);
+  const dh = (s) => `${dataBR(s)} ${String(s).slice(11, 16)}`;
+  const graf = rioGrafico(rio), ultimo = rio.dados[rio.dados.length - 1], parcial = m.dia_parcial;
+  // dados: janela, dia parcial e maior leitura (máximo da série de leituras = máximo das máximas diárias da janela)
+  {
+    const fimEsp = parcial.parcial ? rio.dados[rio.dados.length - 2].dia : ultimo.dia;
+    const d = new Date(fimEsp + "T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() - 12); d.setUTCDate(d.getUTCDate() + 1);
+    const iniEsp = d.toISOString().slice(0, 10);
+    const naJanela = rioJanela(rio), maxN = Math.max(...naJanela.map((r) => r.nivel_max_cm)), maxV = Math.max(...naJanela.map((r) => r.vazao_max_m3s));
+    const falhas = [];
+    if (jan.fim !== fimEsp || jan.inicio !== iniEsp || jan.meses !== 12) falhas.push(`janela ${JSON.stringify(jan)} ≠ ${iniEsp} a ${fimEsp}`);
+    if (parcial.dia !== ultimo.dia || parcial.parcial !== (ultimo.n_leituras < parcial.limiar)) falhas.push(`dia parcial ${JSON.stringify(parcial)}`);
+    if (graf.some((r) => r.dia > jan.fim) || (parcial.parcial && graf.some((r) => r.dia === parcial.dia))) falhas.push("dia parcial na linha");
+    if (mx.nivel_cm !== maxN || mx.vazao_m3s !== maxV || naJanela.find((r) => r.nivel_max_cm === maxN).dia !== mx.nivel_data_hora.slice(0, 10)) falhas.push(`maior leitura ${JSON.stringify(mx)} ≠ ${maxN} / ${maxV}`);
+    if (m.rotulo_maxima !== "maior leitura do período (provisória)") falhas.push(`rótulo da maior leitura: ${m.rotulo_maxima}`);
+    if (nomeTela === "cheia-saude") res.push({ nome: `rio (dados): janela ${dataBR(jan.inicio)} a ${dataBR(jan.fim)} (12 meses até o último dia completo); dia ${dataBR(parcial.dia)} ${parcial.parcial ? "parcial" : "completo"} (${parcial.n_leituras} leituras, limiar ${parcial.limiar}); maior leitura = máximo das leituras da janela`, ok: !falhas.length, detalhe: falhas.join(" | ") });
+  }
+  for (const largura of [1280, 390]) {
+    const { ctx, page, erros } = await abrir(browser, base + pagina, { largura });
+    const r = await page.evaluate(() => {
+      const t = (id) => ((document.getElementById(id) || {}).innerText || "").replace(/\s+/g, " ").trim();
+      const um = (gn) => {
+        const svg = document.querySelector(`#chart-${gn} svg.chart-svg`), hit = svg.querySelector("rect[fill='transparent']");
+        const h = +svg.getAttribute("height"), faixa = svg.querySelector("rect.trecho");
+        const num = (e) => +e.textContent.replace(/\./g, "").replace(",", ".");
+        return { titulo: t(`titulo-${gn}`), sub: t(`sub-${gn}`), desc: t(`desc-${gn}`), meta: t(`meta-${gn}`), nota: t(`nota-${gn}`),
+          legenda: t(`chart-${gn}`), eixo: (svg.querySelector("text.axis-title") || {}).textContent,
+          refs: [...svg.querySelectorAll("text.ref-label")].map((e) => e.textContent), nRefs: svg.querySelectorAll("line.linha-referencia").length,
+          maior: [...svg.querySelectorAll("text.maior-label")].map((e) => e.textContent).join(" "),
+          finais: [...svg.querySelectorAll("text.end-label")].map((e) => e.textContent), textoSvg: [...svg.querySelectorAll("text")].map((e) => e.textContent).join(" "),
+          min: +hit.dataset.min, max: +hit.dataset.max, hitX: +hit.getAttribute("x"), hitW: +hit.getAttribute("width"),
+          faixaX: faixa ? +faixa.getAttribute("x") : null, faixaRotulo: [...svg.querySelectorAll("text.trecho-rotulo")].map((e) => e.textContent),
+          ticks: [...svg.querySelectorAll("text.axis-label")].filter((e) => +e.getAttribute("x") < +hit.getAttribute("x")).map(num),
+          meses: [...svg.querySelectorAll("text.axis-label")].filter((e) => Math.abs(+e.getAttribute("y") - (h - 6)) < 1).map((e) => e.textContent),
+          tab: svg.getAttribute("tabindex") };
+      };
+      return { nivel: um("nivel"), vazao: um("vazao"), corpo: document.body.innerText, avisos: [...document.querySelectorAll(".aviso")].map((e) => e.textContent) };
+    });
+    const falhas = [];
+    const avisoRio = `Leituras provisórias da telemetria da ANA, atualizadas em ${dataBR(m.ultima_leitura)}. ${AVISO_ANALISE}`;
+    if (!r.avisos.includes(avisoRio)) falhas.push(`aviso da decisão ausente: ${JSON.stringify(r.avisos)}`);
+    if (!r.avisos.some((a) => /^não é dado em tempo real/.test(a))) falhas.push("aviso \"não é dado em tempo real\" ausente");
+    if (/números em preparação|em preparação/.test(r.corpo)) falhas.push("texto \"em preparação\" na tela");
+    for (const gn of ["nivel", "vazao"]) {
+      const o = r[gn], c = g[gn], un = c.unidade;
+      if (c.titulo !== TITULOS_RIO[gn] || o.titulo !== `${TITULOS_RIO[gn]} provisório`) falhas.push(`${gn}: título "${o.titulo}"`);
+      if (c.subtitulo !== SUBTITULO_RIO || o.sub !== SUBTITULO_RIO) falhas.push(`${gn}: subtítulo "${o.sub}"`);
+      if (!c.descricao || o.desc !== c.descricao) falhas.push(`${gn}: descrição "${o.desc}"`);
+      if (gn === "vazao" && /curva|calculad/i.test(o.desc)) falhas.push("vazão: descrição afirma método que o metadado não informa");
+      if (o.eixo !== EIXOS_RIO[gn]) falhas.push(`${gn}: título do eixo "${o.eixo}"`);
+      if (o.meta !== `${m.fonte_curta} · ${dataBR(jan.inicio)} a ${dataBR(jan.fim)}`) falhas.push(`${gn}: período "${o.meta}"`);
+      if (o.min !== diaNum(graf[0].dia) || o.max !== diaNum(jan.fim)) falhas.push(`${gn}: eixo x de ${o.min} a ${o.max}`);
+      if (o.meses.length < 3 || !o.meses.every((x) => /^(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)( \d{4})?$/.test(x)) || !/ \d{4}$/.test(o.meses[0])) falhas.push(`${gn}: meses do eixo ${JSON.stringify(o.meses)}`);
+      if (JSON.stringify(o.finais) !== JSON.stringify(rioFinais(rio)[gn])) falhas.push(`${gn}: rótulo do último ponto ${JSON.stringify(o.finais)}`);
+      const valMax = gn === "nivel" ? mx.nivel_cm : mx.vazao_m3s, dhMax = gn === "nivel" ? mx.nivel_data_hora : mx.vazao_data_hora;
+      if (o.maior !== `${m.rotulo_maxima} ${fmtInt(valMax)} ${un} · ${dh(dhMax)}`) falhas.push(`${gn}: rótulo da maior leitura "${o.maior}"`);
+      if (/\bpico\b|máxima do evento|tempo de retorno|\balerta\b|\brisco\b/i.test([o.titulo, o.sub, o.desc, o.nota, o.legenda, o.textoSvg].join(" "))) falhas.push(`${gn}: "pico", "alerta", "risco" ou tempo de retorno no gráfico`);
+      // faixa provisória: começa no dia seguinte a fim_serie_ana (31/05/2026), nunca antes
+      const dFaixa = o.faixaX === null ? null : o.min + ((o.faixaX - o.hitX) / o.hitW) * (o.max - o.min);
+      if (m.fim_serie_ana < "2026-05-31" || dFaixa === null || Math.abs(dFaixa - (diaNum(m.fim_serie_ana) + 0.5)) > 0.6 || JSON.stringify(o.faixaRotulo) !== '["provisório"]')
+        falhas.push(`${gn}: faixa provisória começa no dia ${dFaixa} (esperado depois de ${m.fim_serie_ana})`);
+      if (!o.nota.includes(`Faixa sombreada: leitura provisória da telemetria (dias depois de ${dataBR(m.fim_serie_ana)}`)) falhas.push(`${gn}: nota da faixa`);
+      if (parcial.parcial && !o.nota.includes(`Última leitura: ${dh(m.ultima_leitura)} · ${fmtInt(gn === "nivel" ? ultimo.nivel_ultimo_cm : ultimo.vazao_ultima_m3s)} ${un} (dia parcial, fora da média diária)`)) falhas.push(`${gn}: última leitura do dia parcial na nota: "${o.nota}"`);
+      if (o.tab !== "0") falhas.push(`${gn}: gráfico sem foco por teclado`);
+    }
+    // cotas do SGB: só as que cabem na faixa do eixo; as de cima, na nota; nenhuma no gráfico de vazão
+    {
+      const o = r.nivel, lo = Math.min(...o.ticks), hi = Math.max(...o.ticks);
+      const vis = cotas.filter((c) => c >= lo && c <= hi), acima = cotas.filter((c) => c > hi);
+      if (JSON.stringify(o.refs) !== JSON.stringify(vis.map((c) => `mancha SGB ${fmtInt(c)} cm`)) || o.nRefs !== vis.length) falhas.push(`cotas no gráfico ${JSON.stringify(o.refs)} (eixo ${lo}–${hi})`);
+      const frase = `Há manchas do SGB para cotas acima da maior leitura do período (${acima.map(fmtInt).join(" e ")} cm).`;
+      if (acima.length ? !(o.nota.includes(frase) && acima.every((c) => c > mx.nivel_cm)) : /acima da maior leitura/.test(o.nota)) falhas.push(`nota das cotas acima: "${o.nota}"`);
+      if (r.vazao.nRefs || r.vazao.refs.length) falhas.push("cotas no gráfico de vazão");
+    }
+    // teclado: End mostra o último dia; Home + passos chegam a 31/05/2026 (sem "provisório") e a 01/06/2026 (com)
+    {
+      const pts = graf.filter((x) => x.nivel_medio_cm !== null);
+      const ler = async (k) => {
+        await page.focus("#chart-nivel svg.chart-svg");
+        await page.keyboard.press("Home");
+        for (let i = 0; i < Math.floor(k / 30); i++) await page.keyboard.press("PageUp");
+        for (let i = 0; i < k % 30; i++) await page.keyboard.press("ArrowRight");
+        return (await lerDica(page, "nivel")).texto;
+      };
+      const esp = (x) => `${dataBR(x.dia)} ${fmtInt(x.nivel_medio_cm)} cm ${g.nivel.serie} · ${m.fonte_curta}${rioProvisorio(rio, x) ? " provisório" : ""}`;
+      await page.focus("#chart-nivel svg.chart-svg");
+      await page.keyboard.press("End");
+      const fim = await lerDica(page, "nivel");
+      if (fim.texto !== esp(pts[pts.length - 1]) || !fim.visivel) falhas.push(`teclado (End): "${fim.texto}"`);
+      for (const dia of ["2026-05-31", "2026-06-01"]) {
+        const k = pts.findIndex((x) => x.dia === dia);
+        if (k < 0) continue;
+        const txt = await ler(k);
+        if (txt !== esp(pts[k]) || (dia === "2026-05-31") === txt.endsWith(" provisório")) falhas.push(`teclado (${dataBR(dia)}): "${txt}"`);
+      }
+    }
+    res.push({ nome: `${nomeTela}: gráficos do rio com título, subtítulo, descrição, unidade, cotas do SGB na faixa do eixo, "maior leitura do período (provisória)", faixa provisória depois de ${dataBR(m.fim_serie_ana)}, teclado e aviso A10 (${largura} px)`,
+      ok: !falhas.length && erros.length === 0, detalhe: falhas.concat(erros).join(" | ") });
+    await ctx.close();
+  }
+  return res;
+}
+
+// nenhum "números em preparação" na tela (rodada A10)
+async function testeSemPreparacao(browser, base, pagina) {
+  const { ctx, page, erros } = await abrir(browser, base + pagina, {});
+  const t = await page.evaluate(() => document.body.innerText);
+  await ctx.close();
+  return [{ nome: `${pagina}: nenhum texto "números em preparação"`, ok: !/em preparação/.test(t) && erros.length === 0, detalhe: erros.join(" | ") }];
+}
+
 async function testesExtrasCheia(browser, base, prod) {
   const res = [];
   const pag = base + "dashboards/cheia-saude.html";
@@ -1071,7 +1205,9 @@ async function testesExtrasCheia(browser, base, prod) {
       espera: [...document.querySelectorAll("#lista-espera li")].map((li) => li.innerText.replace(/\s+/g, " ").trim()),
       prisionalNaTabela: !!document.querySelector('#tabelaUnidades tr[data-cnes="4126947"]'), notaPrisional: document.getElementById("nota-prisional").innerText,
       frase: document.getElementById("frase-unidades").innerText, links: [...document.querySelectorAll("#tabelaUnidades a")].map((a) => a.getAttribute("href")),
-      metaDiario: document.getElementById("meta-diario").innerText, eixoMax: [...document.querySelectorAll("#chart-maximas svg text.axis-label")].map((t) => t.textContent),
+      eixoMax: [...document.querySelectorAll("#chart-maximas svg text.axis-label")].map((t) => t.textContent),
+      tituloMax: document.querySelector("#chart-maximas").closest(".card").querySelector(".card-title").innerText, metaMax: document.getElementById("meta-maximas").innerText,
+      eixoTituloMax: (document.querySelector("#chart-maximas svg text.axis-title") || {}).textContent,
       pico: /\bpico\b/i.test(document.body.innerText), avisosEvento: [...document.querySelectorAll(".aviso-evento_em_curso")].map((e) => e.textContent) }));
     const semNumero = (s) => !/\d/.test(s.replace(/\b[A-Z]{2}\d{2}\b/g, ""));
     const idsM = ["IN09", "IN10", "IN11"], idsA = ["SA09", "SA11", "SA12", "SA13", "SA15"];
@@ -1083,24 +1219,33 @@ async function testesExtrasCheia(browser, base, prod) {
       JSON.stringify(r.links) === JSON.stringify(comp.map((u) => `saude.html?unidade=${u.cnes}`)) && erros.length === 0, detalhe: JSON.stringify({ n: r.links.length, nota: r.notaPrisional }) });
     const resp = await page.request.get(new URL(r.links[0], page.url()).toString());
     res.push({ nome: "\"ver na saúde\" abre a tela de saúde", ok: resp.status() === 200, detalhe: `HTTP ${resp.status()}` });
-    // trava do evento como está nos dados de hoje: série cortada, máximas sem o ano do evento, sem pico
-    const ev = prod.diario.meta.evento_em_curso;
-    const ultDia = prod.diario.dados[prod.diario.dados.length - 1].dia, ultAno = prod.maximas.dados[prod.maximas.dados.length - 1].ano;
-    // corte de outubro de 2026 (MES_DO_EVENTO_COM_CORTE em dados_rio.py): nenhum dia de outubro no JSON e o aviso "série até 30/09/2026" na tela
-    const avisoCorte = (prod.diario.meta.avisos.find((a) => a.tipo === "evento_em_curso") || {}).texto || "";
-    const okEv = ev ? r.metaDiario.endsWith(dataBR(ultDia)) && r.eixoMax.includes(String(ultAno)) && !r.eixoMax.includes(String(ultAno + 1)) && !r.pico && r.avisosEvento.length >= 2 &&
-                      prod.diario.dados.every((x) => x.dia < "2026-10-01") && avisoCorte.startsWith(`série até ${dataBR(ultDia)}; `) && r.avisosEvento.some((t) => t.includes(avisoCorte))
+    // trava do evento como está nos dados de hoje (rodada A10): o consolidado continua cortado em 30/09/2026 (fora da
+    // tela), as máximas anuais não têm o ano do evento e nada diz "pico"; os avisos do evento são os textos da decisão
+    const diario = JSON.parse(fs.readFileSync(path.join(RAIZ, "data", "paineis", "rio_ana-77150000_ultimos-365-dias_diario.json"), "utf8"));
+    const ev = prod.maximas.meta.evento_em_curso;
+    const ultDia = diario.dados[diario.dados.length - 1].dia, ultAno = prod.maximas.dados[prod.maximas.dados.length - 1].ano;
+    const avisoCorte = (diario.avisos.find((a) => a.tipo === "evento_em_curso") || {}).texto || "";
+    const avisoMax = (prod.maximas.meta.avisos.find((a) => a.tipo === "evento_em_curso") || {}).texto || "";
+    const avisoRio = (prod.rio.meta.avisos.find((a) => a.tipo === "evento_em_curso") || {}).texto || "";
+    const okEv = ev ? r.eixoMax.includes(String(ultAno)) && !r.eixoMax.includes(String(ultAno + 1)) && !r.pico && r.avisosEvento.length >= 2 &&
+                      diario.dados.every((x) => x.dia < "2026-10-01") && avisoCorte === `série até ${dataBR(ultDia)}. ${AVISO_ANALISE}` &&
+                      avisoMax === AVISO_ANALISE && avisoRio === `Leituras provisórias da telemetria da ANA, atualizadas em ${dataBR(prod.rio.meta.ultima_leitura)}. ${AVISO_ANALISE}` &&
+                      r.avisosEvento.includes(avisoMax) && r.avisosEvento.includes(avisoRio) && !diario.telas.includes("cheia-saude")
                     : r.avisosEvento.length === 0;
-    res.push({ nome: `evento ${ev ? "em curso" : "não em curso"} nos dados: série até ${dataBR(ultDia)}, máximas até ${ultAno}, avisos ${r.avisosEvento.length}, sem pico`, ok: okEv, detalhe: JSON.stringify({ meta: r.metaDiario, avisos: r.avisosEvento }) });
+    // auditoria dos outros gráficos da tela (rodada A10): máximas anuais com título, unidade, fonte e período
+    const pm = prod.maximas.meta;
+    res.push({ nome: "máximas anuais: título diz o que é, unidade no eixo e no período, fonte e período", ok: r.tituloMax === "Máxima anual do nível do rio e as cotas das manchas do SGB" && r.eixoTituloMax === "Nível (cm)" &&
+      r.metaMax === `${pm.fonte_curta} · ${pm.periodo.inicio}–${pm.periodo.fim} · ${pm.unidade_medida}`, detalhe: JSON.stringify({ t: r.tituloMax, e: r.eixoTituloMax, m: r.metaMax }) });
+    res.push({ nome: `evento ${ev ? "em curso" : "não em curso"} nos dados: consolidado até ${dataBR(ultDia)} e fora da tela, máximas até ${ultAno}, avisos ${r.avisosEvento.length} (textos da decisão A10), sem pico`, ok: okEv, detalhe: JSON.stringify({ avisos: r.avisosEvento, avisoCorte }) });
     await ctx.close();
   }
   {
-    // (i) leitura simulada sem evento: nenhum aviso "em preparação" nas séries do rio
+    // (i) leitura simulada sem evento: nenhum aviso de evento nas séries do rio
     const semEv = (pr) => ({ ...pr.meta, evento_em_curso: false, avisos: pr.meta.avisos.filter((a) => a.tipo !== "evento_em_curso"), dados: pr.dados });
-    const rotas = [prod.maximas, prod.diario].map((pr) => [`**/data/paineis/${pr.meta.id}.json`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(semEv(pr)) })]);
+    const rotas = [prod.maximas, prod.rio].map((pr) => [`**/data/paineis/${pr.meta.id}.json`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(semEv(pr)) })]);
     const { ctx, page, erros } = await abrir(browser, pag, { rotas });
-    const r = await page.evaluate(() => ({ avisos: [...document.querySelectorAll(".aviso-evento_em_curso")].length, preparacao: /em preparação/.test(document.body.innerText) }));
-    res.push({ nome: "séries simuladas sem evento em curso: nenhum aviso \"em preparação\"", ok: r.avisos === 0 && !r.preparacao && erros.length === 0, detalhe: JSON.stringify(r) });
+    const r = await page.evaluate(() => ({ avisos: [...document.querySelectorAll(".aviso-evento_em_curso")].length, preparacao: /em preparação|análise da cheia/.test(document.body.innerText) }));
+    res.push({ nome: "séries simuladas sem evento em curso: nenhum aviso de evento", ok: r.avisos === 0 && !r.preparacao && erros.length === 0, detalhe: JSON.stringify(r) });
     await ctx.close();
   }
   {
