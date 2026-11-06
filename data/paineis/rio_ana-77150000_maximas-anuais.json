@@ -31,7 +31,7 @@
   },
   {
    "tipo": "evento_em_curso",
-   "texto": "cheia de outubro de 2026: números em preparação"
+   "texto": "A análise da cheia de outubro de 2026 será publicada após conferência."
   }
  ],
  "supressao": {
@@ -42,7 +42,7 @@
   "n_secundarios": 0
  },
  "suprimidos": [],
- "gerado_em": "2026-11-02T16:43:46Z",
+ "gerado_em": "2026-11-06T10:53:48Z",
  "script": "scripts/paineis/dados_rio.py",
  "colunas": [
   {

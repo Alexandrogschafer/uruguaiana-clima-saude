@@ -20,7 +20,7 @@
  "avisos": [
   {
    "tipo": "metodo",
-   "texto": "não é dado em tempo real; atualizado em 03/11"
+   "texto": "não é dado em tempo real; atualizado em 06/11"
   },
   {
    "tipo": "metodo",
@@ -28,7 +28,7 @@
   },
   {
    "tipo": "evento_em_curso",
-   "texto": "série até 30/09/2026; cheia de outubro de 2026: números em preparação"
+   "texto": "série até 30/09/2026. A análise da cheia de outubro de 2026 será publicada após conferência."
   }
  ],
  "supressao": {
@@ -39,7 +39,7 @@
   "n_secundarios": 0
  },
  "suprimidos": [],
- "gerado_em": "2026-11-03T19:18:40Z",
+ "gerado_em": "2026-11-06T11:05:49Z",
  "script": "scripts/paineis/dados_rio.py",
  "colunas": [
   {
@@ -60,9 +60,7 @@
   }
  ],
  "fonte_rodape": "Nível e vazão do rio — ANA, estação 77150000 (série histórica diária e telemetria de 15 em 15 minutos)",
- "telas": [
-  "cheia-saude"
- ],
+ "telas": [],
  "evento_em_curso": true,
  "dados": [
   {

@@ -11,20 +11,20 @@
  "unidade_espacial": "estação fluviométrica",
  "unidade_medida": "cm; m³/s",
  "periodo": {
-  "inicio": "2026-11-03",
-  "fim": "2026-11-03"
+  "inicio": "2026-11-06",
+  "fim": "2026-11-06"
  },
- "dados_ate": "2026-11-03",
+ "dados_ate": "2026-11-06",
  "autorizacao": "livre",
  "selo": "conferido",
  "avisos": [
   {
    "tipo": "evento_em_curso",
-   "texto": "cheia de outubro de 2026: números em preparação"
+   "texto": "A análise da cheia de outubro de 2026 será publicada após conferência."
   },
   {
    "tipo": "metodo",
-   "texto": "não é dado em tempo real; atualizado em 03/11"
+   "texto": "não é dado em tempo real; atualizado em 06/11"
   }
  ],
  "supressao": {
@@ -35,7 +35,7 @@
   "n_secundarios": 0
  },
  "suprimidos": [],
- "gerado_em": "2026-11-03T19:18:40Z",
+ "gerado_em": "2026-11-06T11:05:49Z",
  "script": "scripts/paineis/dados_rio.py",
  "colunas": [
   {
@@ -63,7 +63,7 @@
  "telas": [],
  "evento_em_curso": true,
  "limiar_cm": 800.0,
- "atualizado_em": "2026-11-03",
+ "atualizado_em": "2026-11-06",
  "dados": [
   {
    "estado": "evento_em_curso",

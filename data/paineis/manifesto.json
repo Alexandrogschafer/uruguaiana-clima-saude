@@ -1,7 +1,7 @@
 {
  "esquema": "climapampa-manifesto/1",
  "codigo_ibge": "4322400",
- "gerado_em": "2026-11-04T00:50:58Z",
+ "gerado_em": "2026-11-06T11:09:38Z",
  "produtos": [
   {
    "id": "agropecuaria_ibge_serie_anual",
@@ -155,13 +155,13 @@
    ],
    "selo": "em_confirmacao",
    "autorizacao": "exceção por premissa: SA02 (P6: só 2017 e 2023, com aviso \"em confirmação\"; 2026 não publicado; sem soma nem ranking)",
-   "dados_ate": "2026-11-03",
-   "gerado_em": "2026-11-04T00:50:58Z",
+   "dados_ate": "2026-11-06",
+   "gerado_em": "2026-11-06T11:09:38Z",
    "telas": [
     "catalogo"
    ],
-   "bytes": 51161,
-   "sha256": "cb74dc76298c3c7138d969a6f7aff90f18703d1dcf54668e84638c699e575e11",
+   "bytes": 51308,
+   "sha256": "06f12a38642d444e0f213715448c5f79871c5a63a110588d5407b7ed16c5a8eb",
    "csv": "csv/catalogo_dados.csv"
   },
   {
@@ -445,12 +445,12 @@
    "selo": "em_confirmacao",
    "autorizacao": "livre",
    "dados_ate": "2026-10-25",
-   "gerado_em": "2026-11-04T00:50:58Z",
+   "gerado_em": "2026-11-06T11:09:38Z",
    "telas": [
     "inicio"
    ],
    "bytes": 11447,
-   "sha256": "44e734c632e61c66343dcfa3bdd6f8d971dad9defe84def04fe3d70984a83cec",
+   "sha256": "c17c7c00bb57740765c9cf12528e909dd00dbc0609dd52270152643776a4335c",
    "csv": "csv/inicio_resumo.csv"
   },
   {
@@ -589,12 +589,12 @@
    "selo": "conferido",
    "autorizacao": "livre",
    "dados_ate": "2025-12-31",
-   "gerado_em": "2026-11-02T16:43:46Z",
+   "gerado_em": "2026-11-06T10:53:48Z",
    "telas": [
     "cheia-saude"
    ],
-   "bytes": 13965,
-   "sha256": "b7ebd8648027ba4a8cbd5ed3be2456b1a2e86ac5834ecad06c81a18526e88e03",
+   "bytes": 13989,
+   "sha256": "bb98c3eecc0467f135e6e2e52ce36627d097e9e3adadf830f5743d619a6fa28a",
    "csv": "csv/rio_ana-77150000_maximas-anuais.csv"
   },
   {
@@ -605,15 +605,15 @@
    ],
    "selo": "conferido",
    "autorizacao": "livre",
-   "dados_ate": "2026-11-03",
-   "gerado_em": "2026-11-03T19:21:45Z",
+   "dados_ate": "2026-11-06",
+   "gerado_em": "2026-11-06T11:05:49Z",
    "telas": [
     "clima",
     "cheia-saude",
     "inicio"
    ],
-   "bytes": 79568,
-   "sha256": "54497f7732f0ca3bb65d16a1165afb2772d70ba2215d9a6a732d668d4d41c1d8",
+   "bytes": 96237,
+   "sha256": "7890dad27e08f85edb7baf0172fdb1dc139679d6661dbdee2a395792a600cf3c",
    "csv": "csv/rio_ana-77150000_telemetria-recente_diario.csv"
   },
   {
@@ -624,11 +624,11 @@
    ],
    "selo": "conferido",
    "autorizacao": "livre",
-   "dados_ate": "2026-11-03",
-   "gerado_em": "2026-11-03T19:18:40Z",
+   "dados_ate": "2026-11-06",
+   "gerado_em": "2026-11-06T11:05:49Z",
    "telas": [],
-   "bytes": 1546,
-   "sha256": "aaaf4bc8869c1a1e1085dc0fc37e59690efb09d9a5e8d05f28d8a9f341e3b71e",
+   "bytes": 1570,
+   "sha256": "014734b25e6689eb966d36abf69fcf2f0c2818627a389e32deda15a4aa9cba1e",
    "csv": "csv/rio_ana-77150000_ultima-leitura.csv"
   },
   {
@@ -640,12 +640,10 @@
    "selo": "conferido",
    "autorizacao": "livre",
    "dados_ate": "2026-09-30",
-   "gerado_em": "2026-11-03T19:18:40Z",
-   "telas": [
-    "cheia-saude"
-   ],
-   "bytes": 42141,
-   "sha256": "7cffe0679ebe7730ef2f8531ca058922a2110d4d2f9e6b33acdf7b99c5227f01",
+   "gerado_em": "2026-11-06T11:05:49Z",
+   "telas": [],
+   "bytes": 42147,
+   "sha256": "33f8332977ba4b6e191ef2893f4f03fd3cde13304fa496b7fff381cd270d3bd3",
    "csv": "csv/rio_ana-77150000_ultimos-365-dias_diario.csv"
   },
   {

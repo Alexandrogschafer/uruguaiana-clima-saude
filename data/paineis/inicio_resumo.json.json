@@ -86,8 +86,8 @@
     },
     {
       "arquivo": "data/paineis/catalogo_dados.json",
-      "sha256": "cb74dc76298c3c7138d969a6f7aff90f18703d1dcf54668e84638c699e575e11",
-      "bytes": 51161
+      "sha256": "06f12a38642d444e0f213715448c5f79871c5a63a110588d5407b7ed16c5a8eb",
+      "bytes": 51308
     }
   ],
   "script": "scripts/paineis/dados_inicio.py",
@@ -115,5 +115,5 @@
   "autorizacao": "livre",
   "selo": "em_confirmacao",
   "crs": "não se aplica (produto tabular)",
-  "data_processamento": "2026-11-04T00:50:58Z"
+  "data_processamento": "2026-11-06T11:09:38Z"
 }

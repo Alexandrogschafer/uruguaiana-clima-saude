@@ -2,7 +2,7 @@
   "produto": "rio_ana-77150000_telemetria-recente_diario.json",
   "esquema": "climapampa-painel/1",
   "fonte": "ANA, telemetria da estação 77150000 (leituras de 15 em 15 minutos, não consolidadas)",
-  "transformacao_aplicada": "máxima e última leitura de cada dia da telemetria de 15 min, do início da janela da série diária (no máximo 450 dias) até a última leitura; sem a trava do evento (produto provisório)",
+  "transformacao_aplicada": "média, máxima e última leitura de cada dia da telemetria de 15 min, do início da janela de 12 meses dos gráficos (no máximo 370 dias) até a última leitura; dia da última leitura marcado como parcial pelo critério de dia_parcial; sem a trava do evento (produto provisório)",
   "entradas": [
     {
       "arquivo": "data/raw/nivel-rio_ana-telemetria-77150000_2015-07-01-a-2015-08-15_15min.csv",
@@ -45,9 +45,19 @@
       "bytes": 7956
     },
     {
+      "arquivo": "data/raw/nivel-rio_ana-telemetria-77150000_2026-11-03-a-2026-11-06_15min.csv",
+      "sha256": "11ad721705bc5e6e5db9c2cbeb71d7bd5cf022634dea62db63ef03d50c12e5ab",
+      "bytes": 15700
+    },
+    {
       "arquivo": "data/raw/nivel-rio_ana-serie-historica-77150000_1940-01-01-a-2026-11-02_diario.csv",
       "sha256": "ea9b0b9ab5d8fe7770ca14603f41ef6d86a1ddf958569548834acbabcd728f59",
       "bytes": 3628926
+    },
+    {
+      "arquivo": "data/raw/nivel-rio_ana_exemplo-consulta.json",
+      "sha256": "f3928e3d391801272048a0d2e31b0d7f3e3ea718ec3fad270d1c020a0128103b",
+      "bytes": 1343
     }
   ],
   "script": "scripts/paineis/dados_rio.py",
@@ -58,7 +68,7 @@
   "autorizacao": "livre",
   "selo": "conferido",
   "crs": "não se aplica (produto tabular)",
-  "data_processamento": "2026-11-03T19:21:45Z",
+  "data_processamento": "2026-11-06T11:05:49Z",
   "supressao_nota": "não se aplica: medidas de nível e vazão, sem contagem de pessoas",
   "evento_em_curso": true
 }

@@ -50,9 +50,9 @@
  "unidade_medida": "não se aplica",
  "periodo": {
   "inicio": "2026-07-27",
-  "fim": "2026-11-03"
+  "fim": "2026-11-06"
  },
- "dados_ate": "2026-11-03",
+ "dados_ate": "2026-11-06",
  "autorizacao": "exceção por premissa: SA02 (P6: só 2017 e 2023, com aviso \"em confirmação\"; 2026 não publicado; sem soma nem ranking)",
  "selo": "em_confirmacao",
  "avisos": [
@@ -69,7 +69,7 @@
   "n_secundarios": 0
  },
  "suprimidos": [],
- "gerado_em": "2026-11-04T00:50:58Z",
+ "gerado_em": "2026-11-06T11:09:38Z",
  "script": "scripts/paineis/dados_catalogo.py",
  "colunas": [
   {
@@ -426,7 +426,7 @@
   "rio_ana-77150000_maximas-anuais": {
    "titulo": "Máxima anual da régua do rio",
    "licenca": "dados abertos",
-   "data_coleta": "2026-11-03",
+   "data_coleta": "2026-11-06",
    "metodo": "maior leitura das 7h ou 17h por ano civil; ano sem leitura = maior média diária; ano do evento em curso fora",
    "fontes_catalogo": [
     "nivel_rio_ana"
@@ -436,8 +436,8 @@
   "rio_ana-77150000_telemetria-recente_diario": {
    "titulo": "Nível e vazão do rio: telemetria recente (provisória)",
    "licenca": "dados abertos",
-   "data_coleta": "2026-11-03",
-   "metodo": "máxima e última leitura de cada dia da telemetria de 15 min, do início da janela da série diária (no máximo 450 dias) até a última leitura; sem a trava do evento (produto provisório)",
+   "data_coleta": "2026-11-06",
+   "metodo": "média, máxima e última leitura de cada dia da telemetria de 15 min, do início da janela de 12 meses dos gráficos (no máximo 370 dias) até a última leitura; dia da última leitura marcado como parcial pelo critério de dia_parcial; sem a trava do evento (produto provisório)",
    "fontes_catalogo": [
     "nivel_rio_ana",
     "nivel_rio_ana_telemetria_2015_2017"
@@ -447,7 +447,7 @@
   "rio_ana-77150000_ultima-leitura": {
    "titulo": "Última leitura do rio",
    "licenca": "dados abertos",
-   "data_coleta": "2026-11-03",
+   "data_coleta": "2026-11-06",
    "metodo": "última leitura da telemetria; com evento em curso, só o aviso",
    "fontes_catalogo": [
     "nivel_rio_ana",
@@ -458,7 +458,7 @@
   "rio_ana-77150000_ultimos-365-dias_diario": {
    "titulo": "Nível e vazão do rio: média diária dos últimos 365 dias",
    "licenca": "dados abertos",
-   "data_coleta": "2026-11-03",
+   "data_coleta": "2026-11-06",
    "metodo": "média diária das leituras de 15 min, últimos 365 dias; com evento em curso, até o fim do mês anterior ao mês do evento (MES_DO_EVENTO_COM_CORTE) ou até o dia anterior ao evento",
    "fontes_catalogo": [
     "nivel_rio_ana",
@@ -790,8 +790,8 @@
    "tipo": "tabular (série temporal: telemetria de 15 min e série histórica diária)",
    "licenca": "dados abertos",
    "resolucao_espacial": "pontual (estação 77150000, Rio Uruguai, no próprio município)",
-   "resolucao_temporal": "~15 minutos (telemetria; baixada de 2024-04-01 a 2024-06-30, de 2024-10-01 a 2026-10-18 e de 2026-10-18 a 2026-11-02, última leitura com valor 2026-11-02 12:30); diária (série histórica, 1940–2026, com valor até 2026-05-31; abril de 2026 sem registro na fonte)",
-   "data_acesso": "2026-11-03",
+   "resolucao_temporal": "~15 minutos (telemetria; baixada de 2024-04-01 a 2024-06-30, de 2024-10-01 a 2026-10-18, de 2026-10-18 a 2026-11-02, de 2026-11-02 a 2026-11-03 e de 2026-11-03 a 2026-11-06, última leitura com valor 2026-11-06 07:30); diária (série histórica, 1940–2026, com valor até 2026-05-31; abril de 2026 sem registro na fonte)",
+   "data_acesso": "2026-11-06",
    "selo": "conferido",
    "dimensoes": "Cheia e saúde · Clima",
    "telas": "cheia-saude clima",

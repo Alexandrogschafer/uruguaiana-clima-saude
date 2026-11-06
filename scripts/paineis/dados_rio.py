@@ -4,9 +4,9 @@ Produtos do rio (estação ANA 77150000) para as telas de síntese, de cheia e d
     rio_ana-<estacao>_maximas-anuais          máxima de cada ano civil, do primeiro ano da série ao último ano completo
     rio_ana-<estacao>_ultimos-365-dias_diario média diária de nível e de vazão
     rio_ana-<estacao>_ultima-leitura          última leitura (ou só o aviso, com evento em curso)
-    rio_ana-<estacao>_telemetria-recente_diario  telemetria recente, provisória: máxima e última leitura do dia,
-                                              do início da janela da série diária até a última leitura (sem trava;
-                                              no máximo DIAS_MAX_TELEMETRIA dias)
+    rio_ana-<estacao>_telemetria-recente_diario  telemetria recente, provisória: média, máxima e última leitura do
+                                              dia, dos últimos 12 meses até a última leitura (sem trava; no máximo
+                                              DIAS_MAX_TELEMETRIA dias); é o que os gráficos de nível e vazão leem
 
 Dois tipos de produto (rodada 118):
     - consolidados (máximas anuais, média diária dos últimos 365 dias, última leitura): seguem a trava do
@@ -18,6 +18,12 @@ Dois tipos de produto (rodada 118):
       (maior nível e maior vazão da janela, com data e hora); nenhum campo de duração, posição histórica
       ou tempo de retorno. Rodada 121: o campo fim_serie_ana é o último dia com cota na série histórica
       publicada pela ANA (dado bruto ou consistido); todo dia depois dele é provisório (só a telemetria).
+      Rodada A10: a cheia de outubro de 2026 passou; os gráficos de nível e vazão (cheia e saúde, clima) leem a
+      telemetria recente: média diária na janela_grafico (12 meses até o último dia completo; o dia da última
+      leitura com menos de FRACAO_DIA_PARCIAL da mediana de leituras dos DIAS_PADRAO dias anteriores é "dia
+      parcial", fora da linha), "maior leitura do período (provisória)" (ROTULO_MAIOR_LEITURA, nunca "pico") e os
+      textos dos gráficos (título, subtítulo, descrição) montados dos metadados da ANA. O aviso do evento passa a
+      ser AVISO_ANALISE; a trava do consolidado continua (MES_DO_EVENTO_COM_CORTE).
 
 Fontes (data/raw, com os metadados .json irmãos):
     - série histórica diária: nivel-rio_ana-serie-historica-<estacao>_1940-*_diario.csv
@@ -67,13 +73,23 @@ INICIO_BUSCA_EVENTO = "2026-10-01"
 COBERTURA_MIN = 0.80
 DIAS_SERIE = 365
 DIAS_LEITURA_ANTIGA = 3
-# teto da janela da telemetria recente: ~200 bytes por dia no JSON; 450 dias ficam abaixo de 100 kB (regra f).
-# Enquanto a trava segura o consolidado, a janela cresce um dia por dia; passando do teto, o início anda.
-DIAS_MAX_TELEMETRIA = 450
+# teto da janela da telemetria recente: ~250 bytes por dia no JSON (com a média diária, rodada A10); 370 dias
+# (12 meses, o dia parcial e folga de ano bissexto) ficam abaixo de 100 kB (regra f).
+DIAS_MAX_TELEMETRIA = 370
 FONTE_RODAPE = "Nível e vazão do rio — ANA, estação 77150000 (série histórica diária e telemetria de 15 em 15 minutos)"
 NOTA_SUPRESSAO = "não se aplica: medidas de nível e vazão, sem contagem de pessoas"
-AVISO_PREPARACAO = "cheia de outubro de 2026: números em preparação"
+# rodada A10: a cheia de outubro de 2026 passou; o aviso deixa de dizer "números em preparação". A trava do
+# consolidado continua (MES_DO_EVENTO_COM_CORTE): pico, duração, posição e tempo de retorno seguem fora das telas.
+AVISO_ANALISE = "A análise da cheia de outubro de 2026 será publicada após conferência."
 AVISO_PROVISORIO = "dados de telemetria, não consolidados"
+# gráficos de nível e vazão (rodada A10): média diária da telemetria, últimos MESES_GRAFICO meses até o último dia
+# completo. O dia da última leitura é "parcial" (fora da linha, só como última leitura) se tiver menos de
+# FRACAO_DIA_PARCIAL da mediana de leituras por dia dos DIAS_PADRAO dias anteriores (96 leituras de 15 min = dia cheio).
+MESES_GRAFICO = 12
+DIAS_PADRAO = 30
+FRACAO_DIA_PARCIAL = 0.9
+ROTULO_MAIOR_LEITURA = "maior leitura do período (provisória)"
+META_EXEMPLO = RAW / "nivel-rio_ana_exemplo-consulta.json"  # estação, rio e município (coleta da rodada de viabilidade)
 # Corte da série diária enquanto o evento estiver em curso: se o primeiro dia acima de LIMIAR_CM cair neste
 # mês, a série termina no último dia do mês anterior (cheia de outubro de 2026 → série até 30/09/2026), para
 # não publicar nenhum valor do mês do evento. Sai (vira None) quando os números do evento forem conferidos;
@@ -162,7 +178,14 @@ def fim_da_serie(ev: dict) -> str | None:
 
 def aviso_corte(fim_excl: str) -> str:
     ultimo = pd.Timestamp(fim_excl) - pd.Timedelta(days=1)
-    return f"série até {ultimo:%d/%m/%Y}; {AVISO_PREPARACAO}"
+    return f"série até {ultimo:%d/%m/%Y}. {AVISO_ANALISE}"
+
+
+def aviso_leituras(t: pd.DataFrame, ev: dict) -> str:
+    """Aviso dos gráficos da telemetria (decisão da rodada A10); a data é a da última leitura do produto."""
+    dia = pd.Timestamp(t.iloc[-1]["data_hora"])
+    txt = f"Leituras provisórias da telemetria da ANA, atualizadas em {dia:%d/%m/%Y}."
+    return f"{txt} {AVISO_ANALISE}" if ev["em_curso"] else txt
 
 
 def diario(t: pd.DataFrame, fim_excl: str | None) -> list:
@@ -185,7 +208,7 @@ def ultima_leitura(t: pd.DataFrame, ev: dict, hoje: date) -> tuple[dict, list]:
     aviso_rt = aviso_tempo_real(t)
     if ev["em_curso"]:
         linha = {"estado": "evento_em_curso", "data_hora": None, "nivel_cm": None, "vazao_m3s": None, "idade_dias": None}
-        return linha, [{"tipo": "evento_em_curso", "texto": AVISO_PREPARACAO}, aviso_rt]
+        return linha, [{"tipo": "evento_em_curso", "texto": AVISO_ANALISE}, aviso_rt]
     idade = (pd.Timestamp(hoje) - pd.Timestamp(ult["data_hora"]).normalize()).days
     linha = {"estado": "normal", "data_hora": str(ult["data_hora"]), "nivel_cm": float(ult["nivel_cm"]), "vazao_m3s": float(ult["vazao_m3s"]), "idade_dias": int(idade)}
     return linha, [aviso_rt] + ([{"tipo": "parcial", "texto": "leitura antiga"}] if idade > DIAS_LEITURA_ANTIGA else [])
@@ -203,20 +226,84 @@ def _num(v) -> float | None:
     return None if pd.isna(v) else round(float(v), 1)
 
 
+def dia_parcial(t: pd.DataFrame) -> dict:
+    """O dia da última leitura é parcial se tiver menos leituras que o limiar: FRACAO_DIA_PARCIAL da mediana de
+    leituras por dia dos DIAS_PADRAO dias anteriores (padrão da própria estação; 96 = uma a cada 15 min)."""
+    n = t.groupby("dia").size()
+    ultimo = n.index[-1]
+    anteriores = n.iloc[:-1].tail(DIAS_PADRAO)
+    mediana = float(anteriores.median()) if len(anteriores) else 96.0
+    limiar = int(mediana * FRACAO_DIA_PARCIAL)
+    return {"dia": ultimo, "n_leituras": int(n.iloc[-1]), "limiar": limiar, "mediana_dias_anteriores": mediana,
+            "parcial": bool(n.iloc[-1] < limiar),
+            "criterio": (f"o dia da última leitura é parcial se tiver menos de {limiar} leituras "
+                         f"({int(FRACAO_DIA_PARCIAL * 100)}% da mediana de {mediana:g} leituras por dia dos {len(anteriores)} dias anteriores); "
+                         "dia parcial fica fora da linha de média diária e aparece só como última leitura")}
+
+
+def janela_grafico(t: pd.DataFrame, parcial: dict) -> dict:
+    """Últimos MESES_GRAFICO meses até o último dia completo (o dia parcial não entra)."""
+    dias = sorted(t["dia"].unique())
+    fim = dias[-2] if parcial["parcial"] and len(dias) > 1 else dias[-1]
+    inicio = (pd.Timestamp(fim) - pd.DateOffset(months=MESES_GRAFICO) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    return {"inicio": inicio, "fim": fim, "meses": MESES_GRAFICO}
+
+
 def telemetria_recente(t: pd.DataFrame, inicio: str) -> list:
-    """Máxima e última leitura de cada dia, de `inicio` até a última leitura, sem corte de evento."""
+    """Média, máxima e última leitura de cada dia, de `inicio` até a última leitura, sem corte de evento.
+    O dia parcial (se houver) é o último da lista; o campo dia_parcial do produto diz se ele entra na linha."""
     t = t[t["dia"] >= inicio]
     linhas = []
     for dia, g in t.groupby("dia"):
         u = g.iloc[-1]
-        linhas.append({"dia": dia, "nivel_max_cm": _num(g["nivel_cm"].max()), "nivel_ultimo_cm": _num(u["nivel_cm"]),
+        linhas.append({"dia": dia, "nivel_medio_cm": _num(g["nivel_cm"].mean()), "vazao_media_m3s": _num(g["vazao_m3s"].mean()),
+                       "nivel_max_cm": _num(g["nivel_cm"].max()), "nivel_ultimo_cm": _num(u["nivel_cm"]),
                        "vazao_max_m3s": _num(g["vazao_m3s"].max()), "vazao_ultima_m3s": _num(u["vazao_m3s"]),
                        "hora_ultima": str(u["data_hora"])[11:16], "n_leituras": int(len(g))})
     return linhas
 
 
+def _nome_proprio(txt: str) -> str:
+    """'RIO URUGUAI' → 'rio Uruguai'; 'URUGUAIANA' → 'Uruguaiana' (nomes vêm do inventário da ANA)."""
+    partes = str(txt).strip().split()
+    if not partes:
+        return ""
+    if partes[0].upper() == "RIO":
+        return " ".join(["rio"] + [p.capitalize() for p in partes[1:]])
+    return " ".join(p.capitalize() if len(p) > 2 else p.lower() for p in partes)
+
+
+def textos_graficos(arq_tele: Path) -> dict:
+    """Título, subtítulo e descrição de uma linha de cada gráfico, a partir dos metadados da ANA:
+    - rio e município: inventário da estação (nivel-rio_ana_exemplo-consulta.json), sem nome escrito no código;
+    - o que cada série mede: campo "campos" do .json irmão do bruto da telemetria. Se o metadado não disser
+      como a vazão é calculada, a descrição não afirma método."""
+    campos = json.loads(arq_tele.with_suffix(".json").read_text(encoding="utf-8")).get("campos", {})
+    onde = f"na estação ANA {ESTACAO}"
+    if META_EXEMPLO.exists():
+        est = json.loads(META_EXEMPLO.read_text(encoding="utf-8")).get("estacao_selecionada", {})
+        if est.get("codigo") == ESTACAO and est.get("rio") and est.get("municipio"):
+            onde = f"{_nome_proprio(est['rio'])} em {_nome_proprio(est['municipio'])}"
+    sub = f"média diária · últimos {MESES_GRAFICO} meses · estação ANA {ESTACAO}"
+    # nível: "cota do rio em cm" no metadado = leitura da régua da estação
+    d_niv = "Leitura da régua da estação (cota do rio), em centímetros; média das leituras de 15 em 15 minutos de cada dia."
+    cv = str(campos.get("vazao_m3s", "")).lower()
+    metodo = next((m for m in ("curva-chave", "curva chave", "medição", "medida") if m in cv), None)
+    if metodo:
+        d_vaz = f"Volume de água que passa pela estação por segundo, em m³/s, {cv}; média das leituras de cada dia."
+    elif "estimada" in cv:
+        d_vaz = "Volume de água que passa pela estação por segundo, em m³/s, como a ANA o estima (o metadado não informa o método); média das leituras de cada dia."
+    else:
+        d_vaz = "Volume de água que passa pela estação por segundo, em m³/s; média das leituras de cada dia."
+    return {"nivel": {"campo": "nivel_medio_cm", "titulo": f"Nível do {onde}", "subtitulo": sub, "descricao": d_niv, "unidade": "cm",
+                      "serie": "Nível médio do dia", "eixo": "Nível (cm)"},
+            "vazao": {"campo": "vazao_media_m3s", "titulo": f"Vazão do {onde}", "subtitulo": sub, "descricao": d_vaz, "unidade": "m³/s",
+                      "serie": "Vazão média do dia", "eixo": "Vazão (m³/s)"}}
+
+
 def maxima_periodo(t: pd.DataFrame, inicio: str) -> dict:
-    """Maior nível e maior vazão da janela, cada um com a data/hora da leitura (só leitura de telemetria)."""
+    """Maior nível e maior vazão da janela (de `inicio` até a última leitura), cada um com a data/hora da leitura de
+    15 min (só leitura de telemetria; rótulo na tela: ROTULO_MAIOR_LEITURA, nunca "pico")."""
     t = t[t["dia"] >= inicio].reset_index(drop=True)  # índice repetido depois do concat das coletas
 
     def maior(col: str) -> tuple:
@@ -246,7 +333,7 @@ def gerar(codigo_ibge: str = "4322400", forcar: bool = False, so: str | None = N
     dd = diario(t, fim_excl)
     dia_ult = pd.Timestamp(t.iloc[-1]["data_hora"])
     aviso_rt = aviso_tempo_real(t)
-    avisos_evento = [{"tipo": "evento_em_curso", "texto": AVISO_PREPARACAO}] if ev["em_curso"] else []
+    avisos_evento = [{"tipo": "evento_em_curso", "texto": AVISO_ANALISE}] if ev["em_curso"] else []
     n = ids()
     c = dict(codigo_ibge=codigo_ibge, script=SCRIPT, unidade_espacial="estação fluviométrica", selo="conferido")
     meta_x = {"supressao_nota": NOTA_SUPRESSAO, "evento_em_curso": ev["em_curso"]}
@@ -266,7 +353,7 @@ def gerar(codigo_ibge: str = "4322400", forcar: bool = False, so: str | None = N
         avisos=[aviso_rt, {"tipo": "metodo", "texto": "média das leituras do dia, no fuso em que o serviço as devolve (não informado); dia sem leitura fica fora"}] + (
             [{"tipo": "evento_em_curso", "texto": aviso_corte(fim_excl)}] if ev["em_curso"] else []),
         colunas=[{"nome": "dia", "tipo": "texto"}, {"nome": "nivel_medio_cm", "tipo": "float"}, {"nome": "vazao_media_m3s", "tipo": "float"}, {"nome": "n_leituras", "tipo": "int"}],
-        dados=dd, extras={"fonte_rodape": FONTE_RODAPE, "telas": ["cheia-saude"], "evento_em_curso": ev["em_curso"]}),
+        dados=dd, extras={"fonte_rodape": FONTE_RODAPE, "telas": [], "evento_em_curso": ev["em_curso"]}),
         e["telemetria"], "média diária das leituras de 15 min, últimos 365 dias; com evento em curso, até o fim do mês anterior ao mês do evento (MES_DO_EVENTO_COM_CORTE) ou até o dia anterior ao evento"))
     linha, av_ult = ultima_leitura(t, ev, hoje)
     defs.append((n["ult"], ["IN05"], dict(
@@ -279,8 +366,14 @@ def gerar(codigo_ibge: str = "4322400", forcar: bool = False, so: str | None = N
     # telemetria recente: sem a trava; começa onde começa a janela da série diária consolidada (01/10/2025 com o
     # corte de 30/09/2026), limitada a DIAS_MAX_TELEMETRIA, e vai até a última leitura, para cobrir o trecho que o
     # consolidado ainda não publica
-    ini_tel = max(dd[0]["dia"], (dia_ult.normalize() - pd.Timedelta(days=DIAS_MAX_TELEMETRIA - 1)).strftime("%Y-%m-%d"))
+    # rodada A10: a telemetria recente cobre a janela de 12 meses dos gráficos (até o último dia completo) e o dia
+    # parcial da última leitura; antes começava no início da janela consolidada (01/10/2025 com o corte), o que
+    # passaria de 100 kB com a média diária
+    parcial = dia_parcial(t)
+    jan = janela_grafico(t, parcial)
+    ini_tel = max(jan["inicio"], (dia_ult.normalize() - pd.Timedelta(days=DIAS_MAX_TELEMETRIA - 1)).strftime("%Y-%m-%d"))
     tel = telemetria_recente(t, ini_tel)
+    tele_mais_recente = max(e["telemetria"], key=data_acesso)
     cons = serie_historica_ate(e["serie"])
     ult_dh = str(t.iloc[-1]["data_hora"])[:16]
     defs.append((n["tel"], ["IN05"], dict(
@@ -288,13 +381,20 @@ def gerar(codigo_ibge: str = "4322400", forcar: bool = False, so: str | None = N
         fonte=f"ANA, telemetria da estação {ESTACAO} (leituras de 15 em 15 minutos, não consolidadas)",
         unidade_medida="cm; m³/s", periodo={"inicio": tel[0]["dia"], "fim": tel[-1]["dia"]}, dados_ate=tel[-1]["dia"],
         avisos=[{"tipo": "preliminar", "texto": AVISO_PROVISORIO}, aviso_rt,
-                {"tipo": "metodo", "texto": "máxima e última leitura de cada dia, no fuso em que o serviço as devolve (não informado); dia sem leitura fica fora"}],
-        colunas=[{"nome": "dia", "tipo": "texto"}, {"nome": "nivel_max_cm", "tipo": "float"}, {"nome": "nivel_ultimo_cm", "tipo": "float"},
+                {"tipo": "metodo", "texto": "média, máxima e última leitura de cada dia, no fuso em que o serviço as devolve (não informado); dia sem leitura fica fora"},
+                {"tipo": "evento_em_curso" if ev["em_curso"] else "metodo", "texto": aviso_leituras(t, ev)}],
+        colunas=[{"nome": "dia", "tipo": "texto"}, {"nome": "nivel_medio_cm", "tipo": "float", "rotulo": "Nível médio do dia (cm)"},
+                 {"nome": "vazao_media_m3s", "tipo": "float", "rotulo": "Vazão média do dia (m³/s)"},
+                 {"nome": "nivel_max_cm", "tipo": "float"}, {"nome": "nivel_ultimo_cm", "tipo": "float"},
                  {"nome": "vazao_max_m3s", "tipo": "float"}, {"nome": "vazao_ultima_m3s", "tipo": "float"}, {"nome": "hora_ultima", "tipo": "texto"},
                  {"nome": "n_leituras", "tipo": "int"}],
         dados=tel, extras={"fonte_rodape": FONTE_RODAPE, "telas": ["clima", "cheia-saude", "inicio"], "provisorio": True, "fonte_tipo": "ANA telemetria",
-                           "ultima_leitura": ult_dh, "fim_serie_ana": cons, "maxima_periodo": maxima_periodo(t, ini_tel)}),
-        e["telemetria"] + [e["serie"]], "máxima e última leitura de cada dia da telemetria de 15 min, do início da janela da série diária (no máximo 450 dias) até a última leitura; sem a trava do evento (produto provisório)"))
+                           "ultima_leitura": ult_dh, "fim_serie_ana": cons, "data_acesso": data_acesso(tele_mais_recente),
+                           "janela_grafico": jan, "dia_parcial": {k: parcial[k] for k in ("dia", "n_leituras", "limiar", "parcial", "criterio")},
+                           "maxima_periodo": maxima_periodo(t, jan["inicio"]), "rotulo_maxima": ROTULO_MAIOR_LEITURA,
+                           "graficos": textos_graficos(tele_mais_recente)}),
+        e["telemetria"] + [e["serie"]] + ([META_EXEMPLO] if META_EXEMPLO.exists() else []),
+        "média, máxima e última leitura de cada dia da telemetria de 15 min, do início da janela de 12 meses dos gráficos (no máximo 370 dias) até a última leitura; dia da última leitura marcado como parcial pelo critério de dia_parcial; sem a trava do evento (produto provisório)"))
     out = {}
     for pid, ativos, kw, ent, transf in defs:
         if so and so != pid:
