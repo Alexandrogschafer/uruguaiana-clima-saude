@@ -73,7 +73,11 @@ function montarLegenda(container, itens){
     item.className = 'legend-item';
     item.setAttribute('role', 'listitem');
     const sw = el('svg', {viewBox: '0 0 18 8', width: 18, height: 8, class: 'legend-traco', 'aria-hidden': 'true'});
-    el('line', {x1: 1, x2: 17, y1: 4, y2: 4, stroke: it.cor, 'stroke-width': 3, 'stroke-linecap': 'round', ...(it.traco ? {'stroke-dasharray': it.traco} : {})}, sw);
+    // espessura e opacidade opcionais (rodada A10): faixa sombreada e linha de referência na legenda do rio
+    const sw2 = it.espessura > 6 ? {viewBox: '0 0 18 10', height: 10} : {};
+    for(const k in sw2) sw.setAttribute(k, sw2[k]);
+    el('line', {x1: 1, x2: 17, y1: sw2.height ? 5 : 4, y2: sw2.height ? 5 : 4, stroke: it.cor, 'stroke-width': it.espessura || 3, 'stroke-linecap': it.espessura > 6 ? 'butt' : 'round',
+                ...(it.opacidade ? {opacity: it.opacidade} : {}), ...(it.traco ? {'stroke-dasharray': it.traco} : {})}, sw);
     const nome = document.createElement('span');
     nome.className = 'legend-nome';
     nome.textContent = it.rotulo || '';

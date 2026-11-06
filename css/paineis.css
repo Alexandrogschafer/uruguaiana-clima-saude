@@ -155,6 +155,15 @@ h1 { font-family: "Plus Jakarta Sans", "Segoe UI Variable", "Segoe UI", system-u
 .baseline { stroke: var(--baseline); stroke-width: 1; shape-rendering: crispEdges; }
 .axis-label { fill: var(--ink-muted); font-size: 10.5px; font-family: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Consolas, monospace; }
 .end-label { font-size: 11.5px; font-weight: 600; font-family: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Consolas, monospace; }
+/* gráficos do rio (rodada A10): título do eixo com a unidade, rótulos das cotas de referência e da maior leitura,
+   subtítulo e descrição de uma linha sob o título do cartão, foco por teclado visível */
+.axis-title { fill: var(--ink-secondary); font-size: 11px; font-weight: 600; }
+.ref-label, .maior-label { font-size: 10.5px; font-family: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Consolas, monospace; }
+.maior-label { font-weight: 600; }
+.card-sub { margin: 2px 0 0; font-size: 12px; color: var(--ink-secondary); }
+.card-desc { margin: 2px 0 8px; font-size: 12px; color: var(--ink-muted); }
+.grafico-rio:focus { outline: none; }
+.grafico-rio:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .bar-label { font-size: 10.5px; font-weight: 600; fill: var(--ink-secondary); font-family: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Consolas, monospace; }
 .crosshair { stroke: var(--ink-muted); stroke-width: 1; stroke-dasharray: 2 3; pointer-events: none; }
 .bar-mark { cursor: pointer; }

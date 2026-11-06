@@ -27,23 +27,33 @@
   </details>
   <div class="chips-filtro" id="chips-filtro"></div>
 
-  <!-- rio agora (rodada 121): última leitura da telemetria recente, provisória; as séries abaixo seguem a trava do evento -->
+  <!-- rio agora (rodada 121): última leitura da telemetria recente, provisória -->
   <div class="faixa-rio" id="faixa-rio" role="status"></div>
 
   <!-- (1) régua do rio -->
   <div class="section-head"><h2>Régua do rio</h2><div class="section-rule"></div></div>
   <div class="card">
-    <div class="card-head"><span class="card-title">Máxima anual da régua e as cotas das manchas</span><span class="card-meta" id="meta-maximas"></span></div>
+    <div class="card-head"><span class="card-title">Máxima anual do nível do rio e as cotas das manchas do SGB</span><span class="card-meta" id="meta-maximas"></span></div>
     <div id="aviso-maximas"></div>
     <div class="card-body"><div id="chart-maximas"></div><div class="chart-tooltip" id="tt-maximas"></div></div>
     <p class="nota-grafico" id="nota-maximas"></p>
   </div>
-  <div class="card">
-    <div class="card-head"><span class="card-title">Último ano em média diária</span><span class="card-meta" id="meta-diario"></span></div>
-    <div id="aviso-diario"></div>
-    <div class="chart-grid">
+  <!-- nível e vazão (rodada A10): telemetria recente, média diária dos últimos 12 meses; componente js/paineis/grafico-rio.js -->
+  <div id="aviso-diario"></div>
+  <div class="chart-grid">
+    <div class="card">
+      <div class="card-head"><span class="card-title" id="titulo-nivel"></span><span class="card-meta" id="meta-nivel"></span></div>
+      <p class="card-sub" id="sub-nivel"></p>
+      <p class="card-desc" id="desc-nivel"></p>
       <div class="card-body"><div id="chart-nivel"></div><div class="chart-tooltip" id="tt-nivel"></div></div>
+      <p class="nota-grafico" id="nota-nivel"></p>
+    </div>
+    <div class="card">
+      <div class="card-head"><span class="card-title" id="titulo-vazao"></span><span class="card-meta" id="meta-vazao"></span></div>
+      <p class="card-sub" id="sub-vazao"></p>
+      <p class="card-desc" id="desc-vazao"></p>
       <div class="card-body"><div id="chart-vazao"></div><div class="chart-tooltip" id="tt-vazao"></div></div>
+      <p class="nota-grafico" id="nota-vazao"></p>
     </div>
   </div>
 
@@ -121,19 +131,21 @@
 <script src="../js/paineis/componentes.js"></script>
 <script src="../js/paineis/graficos.js"></script>
 <script src="../js/paineis/graficos-extra.js"></script>
+<script src="../js/paineis/grafico-rio.js"></script>
 <script src="../js/paineis/dados.js"></script>
 <script src="../js/paineis/filtros.js"></script>
 <script src="../js/paineis/cabecalho.js"></script>
 <script src="../js/paineis/rodape.js"></script>
 <script>
-/* Cheia e acesso à saúde: lê só data/paineis/. A trava do evento em curso já vem aplicada pelo gerador;
-   a tela só mostra os avisos. Nenhum número fica neste arquivo. */
+/* Cheia e acesso à saúde: lê só data/paineis/. A trava do evento já vem aplicada pelo gerador nas máximas anuais;
+   nível e vazão leem a telemetria recente (provisória, rodada A10). A tela só mostra os avisos. Nenhum número fica
+   neste arquivo. */
 const P = window.Paineis;
-const IDS = {maximas: 'rio_ana-77150000_maximas-anuais', diario: 'rio_ana-77150000_ultimos-365-dias_diario',
+const IDS = {maximas: 'rio_ana-77150000_maximas-anuais',
              cotas: 'inundacao_sgb_cotas', unidades: 'inundacao_sgb_unidades-cotas',
              setor: 'setorizacao-risco_sgb_2014_setor', bater: 'areas-de-risco_ibge_2018_bater',
              rio: 'rio_ana-77150000_telemetria-recente_diario'};
-const BLOCOS = {maximas: 'chart-maximas', diario: 'chart-nivel', cotas: 'tabelaCotas', unidades: 'tabelaUnidades', setor: 'tabelaSetores', bater: 'tabelaBater', rio: 'faixa-rio'};
+const BLOCOS = {maximas: 'chart-maximas', cotas: 'tabelaCotas', unidades: 'tabelaUnidades', setor: 'tabelaSetores', bater: 'tabelaBater', rio: 'chart-nivel'};
 // ids em espera por caixa (o nome e o motivo vêm de paineis_espera.json)
 const ESPERA_MORADORES = ['IN09', 'IN10', 'IN11'];
 const ESPERA_ACESSO = ['SA09', 'SA11', 'SA12', 'SA13', 'SA15'];
@@ -144,9 +156,6 @@ const trFrase = (r, lim) => { const c = r.tr_anos_camada, d = r.tr_anos_document
   return (d != null && c !== d && Math.abs(c - d) < lim) ? `cerca de ${fmtInt(Math.round((c + d) / 2))} anos` : `${dec1(c)} anos`; };
 const setText = (id, t) => { const e = document.getElementById(id); if(e) e.textContent = t; };
 const dataBR = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || ''); };
-const DIA = 864e5;
-const diaNum = iso => Math.round(Date.parse(iso + 'T00:00:00Z') / DIA);
-const diaTxt = n => { const d = new Date(n * DIA); return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCFullYear()).slice(2)}`; };
 
 async function iniciar(){
   const c = {};
@@ -155,7 +164,7 @@ async function iniciar(){
   let espera = null;
   try{ const r = await fetch(P.urlProduto('paineis_espera')); if(r.ok) espera = await r.json(); else throw new Error(`HTTP ${r.status}`); }
   catch(e){ P.erroBloco(document.getElementById('lista-espera'), e.message); }
-  const {maximas, diario, cotas, unidades, setor, bater} = c;
+  const {maximas, cotas, unidades, setor, bater, rio} = c;
 
   P.iniciarFiltros({listas: {cota: cotas ? cotas.dados.map(r => r.cota_cm) : [], unidade: unidades ? unidades.dados.map(u => u.cnes) : []}});
   P.montarCabecalho();
@@ -170,27 +179,22 @@ async function iniciar(){
     const lac = new Set(d.filter(r => r.lacuna).map(r => r.ano));
     renderReguaMaximas('chart-maximas', 'tt-maximas', {
       labels: d.map(r => r.ano), data: d.map(r => r.maximo_cm), color: blue, colors: d.map(r => lac.has(r.ano) ? muted : blue),
-      seriesName: P.dica('Máxima anual (cm)', maximas.meta.fonte_curta), yFormat: v => fmtInt(v), height: 240,
+      seriesName: P.dica('Máxima anual (cm)', maximas.meta.fonte_curta), yFormat: v => fmtInt(v), height: 250, eixo: 'Nível (cm)',
       referencias: cotas ? cotas.dados.map(r => ({valor: r.cota_cm, rotulo: `${fmtInt(r.cota_cm)} cm`, cor: r.cota_cm === cotaAtual() ? orange : cssVar('--ink-secondary')})) : [],
     });
   }
   if(maximas){
-    setText('meta-maximas', `${maximas.meta.fonte_curta} · ${maximas.meta.periodo.inicio}–${maximas.meta.periodo.fim}`);
+    setText('meta-maximas', `${maximas.meta.fonte_curta} · ${maximas.meta.periodo.inicio}–${maximas.meta.periodo.fim} · ${maximas.meta.unidade_medida}`);
     P.aviso(document.getElementById('aviso-maximas'), maximas.meta.avisos.filter(a => a.tipo === 'evento_em_curso'));
     const lacunas = (maximas.meta.avisos.find(a => a.tipo === 'lacuna') || {onde: {anos: []}}).onde.anos;
     setText('nota-maximas', `Barras cinza: ano com lacuna (menos de 80% dos dias com valor na série: ${lacunas.join(', ')}); ano sem valor fica sem barra. Linhas tracejadas: cotas das manchas do SGB.`);
   }
-  if(diario){
-    const d = diario.dados, xs = d.map(r => diaNum(r.dia));
-    setText('meta-diario', `${diario.meta.fonte_curta} · ${dataBR(diario.meta.periodo.inicio)} a ${dataBR(diario.meta.periodo.fim)}`);
-    P.aviso(document.getElementById('aviso-diario'), diario.meta.avisos.filter(a => a.tipo === 'evento_em_curso' || a.texto.startsWith('não é dado')));
-    const xt = [xs[0], xs[Math.floor(xs.length / 2)], xs[xs.length - 1]];
-    var desenharDiario = () => {
-      renderTimeLineChart('chart-nivel', 'tt-nivel', {height: 190, xTicks: xt, xFormat: diaTxt, zeroBase: false, padR: 52, rotuloFinalAoLado: true,
-        series: [{name: P.dica('Nível médio do dia (cm)', diario.meta.fonte_curta), color: blue, points: d.map((r, i) => ({x: xs[i], y: r.nivel_medio_cm}))}], yFormat: v => fmtInt(v)});
-      renderTimeLineChart('chart-vazao', 'tt-vazao', {height: 190, xTicks: xt, xFormat: diaTxt, zeroBase: false, padR: 58, padL: 52, rotuloFinalAoLado: true,
-        series: [{name: P.dica('Vazão média do dia (m³/s)', diario.meta.fonte_curta), color: aqua, points: d.map((r, i) => ({x: xs[i], y: r.vazao_media_m3s}))}], yFormat: v => fmtInt(v)});
-    };
+  // nível e vazão: telemetria recente (provisória), média diária dos últimos 12 meses até o último dia completo,
+  // com as cotas das manchas do SGB como referência no nível (js/paineis/grafico-rio.js)
+  let desenharRio = null;
+  if(rio){
+    P.aviso(document.getElementById('aviso-diario'), rio.meta.avisos.filter(a => a.tipo === 'evento_em_curso' || a.texto.startsWith('não é dado')));
+    desenharRio = P.graficosRio(rio, cotas, {nivel: blue, vazao: aqua});
   }
 
   /* ================= (2) onde alaga ================= */
@@ -295,7 +299,7 @@ async function iniciar(){
     chip.appendChild(b);
     host.appendChild(chip);
   }
-  function draw(){ regua(); if(diario) desenharDiario(); }
+  function draw(){ regua(); if(desenharRio) desenharRio(); }
   P.recolherNoCelular('det-filtros', null, null);
   P.recolherNoCelular('det-unidades', () => !!P.filtros.estado.unidade, null);
   P.recolherNoCelular('det-delimitacoes', null, null);

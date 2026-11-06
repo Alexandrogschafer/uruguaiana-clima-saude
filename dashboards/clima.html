@@ -65,14 +65,21 @@
   <p class="leitura-rio" id="ultima-leitura-rio"></p>
   <p class="leitura-rio" id="maxima-rio" style="margin-bottom:16px;"></p>
 
+  <!-- nível e vazão (rodada A10): mesmo componente da tela de cheia e saúde (js/paineis/grafico-rio.js) -->
   <div class="chart-grid">
     <div class="card">
-      <div class="card-head"><span class="card-title">Nível do Rio Uruguai <span class="rotulo-provisorio">provisório</span></span><span class="card-meta" id="meta-nivel"></span></div>
+      <div class="card-head"><span class="card-title" id="titulo-nivel"></span><span class="card-meta" id="meta-nivel"></span></div>
+      <p class="card-sub" id="sub-nivel"></p>
+      <p class="card-desc" id="desc-nivel"></p>
       <div class="card-body"><div id="chart-nivel"></div><div class="chart-tooltip" id="tt-nivel"></div></div>
+      <p class="nota-grafico" id="nota-nivel"></p>
     </div>
     <div class="card">
-      <div class="card-head"><span class="card-title">Vazão do Rio Uruguai <span class="rotulo-provisorio">provisório</span></span><span class="card-meta" id="meta-vazao"></span></div>
+      <div class="card-head"><span class="card-title" id="titulo-vazao"></span><span class="card-meta" id="meta-vazao"></span></div>
+      <p class="card-sub" id="sub-vazao"></p>
+      <p class="card-desc" id="desc-vazao"></p>
       <div class="card-body"><div id="chart-vazao"></div><div class="chart-tooltip" id="tt-vazao"></div></div>
+      <p class="nota-grafico" id="nota-vazao"></p>
     </div>
   </div>
 
@@ -102,6 +109,7 @@
 <script src="../js/paineis/componentes.js"></script>
 <script src="../js/paineis/graficos.js"></script>
 <script src="../js/paineis/graficos-extra.js"></script>
+<script src="../js/paineis/grafico-rio.js"></script>
 <script src="../js/paineis/dados.js"></script>
 <script src="../js/paineis/filtros.js"></script>
 <script src="../js/paineis/cabecalho.js"></script>
@@ -117,6 +125,7 @@ const IDS = {
   mensal:  'clima_precipitacao-merge_serie_mensal',
   queim:   'queimadas_inpe_serie_anual',
   rio:     'rio_ana-77150000_telemetria-recente_diario',
+  cotas:   'inundacao_sgb_cotas',
   tabela:  'clima_tabela_serie_anual',
 };
 const MESES_NO_GRAFICO = 60;
@@ -128,6 +137,7 @@ const BLOCOS = {
   mensal: ['chart-precip-mensal'],
   queim:  ['chart-queimadas'],
   rio:    ['chart-nivel', 'chart-vazao', 'tabelaNivel'],
+  cotas:  [],
   tabela: ['tabelaAnual'],
 };
 
@@ -135,14 +145,11 @@ const setText = (id, texto) => { const e = document.getElementById(id); if(e) e.
 const periodo = m => `${m.periodo.inicio}–${m.periodo.fim}`;
 // Aviso com ano ("parcial" ou "lacuna"): "2025: dados até 18/08/2025" ou o texto como vem.
 const avisoNoCartao = a => a.tipo === 'parcial' && a.onde && a.onde.ano ? `${a.onde.ano}: ${a.texto}` : a.texto;
-// Rio: telemetria recente (provisória, sem a trava do evento); gráficos e tabela mostram os últimos 365 dias
-// até a última leitura. Máximas anuais e séries históricas ficam no produto consolidado (tela Cheia e saúde).
-const DIAS_RIO = 365;
+// Rio: telemetria recente (provisória, sem a trava do evento); gráficos e tabela mostram a janela de 12 meses do
+// produto (janela_grafico, até o último dia completo; a tabela inclui o dia parcial da última leitura). Máximas
+// anuais ficam no produto consolidado (tela Cheia e saúde).
 const ROTULO_PROVISORIO = 'provisório';
 const dataBR = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || ''); };
-const DIA = 864e5;
-const diaNum = iso => Math.round(Date.parse(iso + 'T00:00:00Z') / DIA);
-const diaTxt = n => { const d = new Date(n * DIA); return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCFullYear()).slice(2)}`; };
 
 async function iniciar(){
   P.iniciarFiltros();
@@ -152,12 +159,11 @@ async function iniciar(){
     c[chave] = await P.carregar(id);
     if(!c[chave]) BLOCOS[chave].forEach(b => P.erroBloco(document.getElementById(b), id));
   }
-  const {anual, precip, mensal, queim, rio, tabela} = c;
-  // janela do rio: últimos DIAS_RIO dias corridos até o último dia com leitura; dia depois de fim_serie_ana (fim da série histórica da ANA) = provisório
-  let rioDias = [], provisorio = () => false;
+  const {anual, precip, mensal, queim, rio, cotas, tabela} = c;
+  // janela do rio: janela_grafico do produto até a última leitura; dia depois de fim_serie_ana (fim da série histórica da ANA) = provisório
+  let rioDias = [], provisorio = () => false, desenharRio = null;
   if(rio){
-    const fimRio = diaNum(rio.meta.dados_ate);
-    rioDias = rio.dados.filter(r => diaNum(r.dia) > fimRio - DIAS_RIO);
+    rioDias = rio.dados.filter(r => r.dia >= rio.meta.janela_grafico.inicio);
     const cons = rio.meta.fim_serie_ana;
     provisorio = r => rio.meta.provisorio === true && (!cons || r.dia > cons);
   }
@@ -169,18 +175,18 @@ async function iniciar(){
   if(precip) setText('meta-comparacao', `mm · ${periodo(precip.meta)}`);
   if(queim) setText('meta-queimadas', `${queim.meta.fonte_curta} · ${periodo(queim.meta)}`);
   if(rio){
-    // título, fonte, janela, avisos, última leitura e máxima do período vêm do JSON de telemetria
+    // título, fonte, janela, avisos, última leitura e maior leitura do período vêm do JSON de telemetria; títulos,
+    // subtítulos, descrições e notas dos dois gráficos, de P.graficosRio
     setText('nota-rio', `${rio.meta.titulo}. ${rio.meta.fonte}.`);
-    const janela = `${dataBR(rioDias[0].dia)} a ${dataBR(rioDias[rioDias.length - 1].dia)}`;
-    setText('meta-nivel', `${rio.meta.fonte_curta} · ${janela}`);
-    setText('meta-vazao', `${rio.meta.fonte_curta} · ${janela}`);
+    desenharRio = P.graficosRio(rio, cotas, {nivel: cssVar('--series-blue'), vazao: cssVar('--series-aqua')});
     P.aviso(document.getElementById('aviso-rio'), rio.meta.avisos.filter(a => ['preliminar', 'evento_em_curso'].includes(a.tipo) || a.texto.startsWith('não é dado')));
     const dh = s => s ? `${dataBR(s)} ${s.slice(11, 16)}` : '—';
     const u = rio.dados[rio.dados.length - 1];
     setText('ultima-leitura-rio', `Última leitura: ${dh(rio.meta.ultima_leitura)} · nível ${P.valor(u.nivel_ultimo_cm, fmtInt)} cm · vazão ${P.valor(u.vazao_ultima_m3s, fmtInt)} m³/s · ${ROTULO_PROVISORIO}`);
-    // máxima do período: só a leitura de telemetria (valor, data e hora), sem interpretação nem tempo de retorno
-    const mx = rio.meta.maxima_periodo;
-    if(mx) setText('maxima-rio', `Máxima do período (${dataBR(rio.meta.periodo.inicio)} a ${dataBR(rio.meta.periodo.fim)}), leitura de telemetria: nível ${P.valor(mx.nivel_cm, fmtInt)} cm em ${dh(mx.nivel_data_hora)} · vazão ${P.valor(mx.vazao_m3s, fmtInt)} m³/s em ${dh(mx.vazao_data_hora)} · ${ROTULO_PROVISORIO}`);
+    // maior leitura do período: só a leitura de telemetria (valor, data e hora), sem interpretação nem tempo de retorno;
+    // o rótulo vem do produto (rotulo_maxima) e nunca diz "pico"
+    const mx = rio.meta.maxima_periodo, rot = rio.meta.rotulo_maxima;
+    if(mx) setText('maxima-rio', `${rot.charAt(0).toUpperCase() + rot.slice(1)}, de ${dataBR(rio.meta.janela_grafico.inicio)} a ${dataBR(rio.meta.periodo.fim)}: nível ${P.valor(mx.nivel_cm, fmtInt)} cm em ${dh(mx.nivel_data_hora)} · vazão ${P.valor(mx.vazao_m3s, fmtInt)} m³/s em ${dh(mx.vazao_data_hora)}`);
   }
   let avisosAnual = [], parcial = null, lacunas = [];
   if(anual){
@@ -280,18 +286,8 @@ async function iniciar(){
         height: 220, padR: 48, rotuloFinalAoLado: true, yFormat: v => fmtInt(v),
       });
     }
-    if(rio){
-      // máxima do dia; dia sem valor de vazão fica fora daquela série (não vira 0)
-      const d = rioDias, xs = d.map(r => diaNum(r.dia));
-      const xt = [xs[0], xs[Math.floor(xs.length / 2)], xs[xs.length - 1]];
-      const prov = d.filter(provisorio).map(r => diaNum(r.dia));
-      const trechos = prov.length ? [{x0: Math.min(...prov), x1: Math.max(...prov), rotulo: ROTULO_PROVISORIO}] : [];
-      const pontos = campo => d.map((r, i) => ({x: xs[i], y: r[campo], nota: provisorio(r) ? ROTULO_PROVISORIO : ''})).filter(p => p.y !== null && p.y !== undefined);
-      renderTimeLineChart('chart-nivel', 'tt-nivel', {height: 190, xTicks: xt, xFormat: diaTxt, zeroBase: false, padR: 52, rotuloFinalAoLado: true, trechos,
-        series: [{name: P.dica('Nível máximo do dia (cm)', rio.meta.fonte_curta), color: blue, points: pontos('nivel_max_cm')}], yFormat: v => fmtInt(v)});
-      renderTimeLineChart('chart-vazao', 'tt-vazao', {height: 190, xTicks: xt, xFormat: diaTxt, zeroBase: false, padR: 58, padL: 52, rotuloFinalAoLado: true, trechos,
-        series: [{name: P.dica('Vazão máxima do dia (m³/s)', rio.meta.fonte_curta), color: blue, points: pontos('vazao_max_m3s')}], yFormat: v => fmtInt(v)});
-    }
+    // nível e vazão: média diária, janela de 12 meses até o último dia completo (js/paineis/grafico-rio.js)
+    if(desenharRio) desenharRio();
     if(queim){
       renderBarChart('chart-queimadas', 'tt-queimadas', {
         labels: queim.dados.map(r=>r.ano), data: queim.dados.map(r=>r.focos),

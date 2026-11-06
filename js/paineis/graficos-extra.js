@@ -455,7 +455,8 @@ function renderReguaMaximas(containerId, tooltipId, opts){
   const tooltip = document.getElementById(tooltipId);
   const width = container.clientWidth || 300;
   const height = opts.height || 220;
-  const padL = opts.padL || 52, padR = opts.padR || 62, padT = 14, padB = 24;
+  // opts.eixo (rodada A10): título do eixo y com a unidade, acima dos valores
+  const padL = opts.padL || 52, padR = opts.padR || 62, padT = opts.eixo ? 24 : 14, padB = 24;
   const innerW = width - padL - padR, innerH = height - padT - padB;
   const n = opts.labels.length;
   const valores = opts.data.filter(v => v !== null);
@@ -471,6 +472,7 @@ function renderReguaMaximas(containerId, tooltipId, opts){
     t.textContent = opts.yFormat ? opts.yFormat(v) : fmtInt(v);
   });
   el('line', {x1:padL, x2:padL+innerW, y1:padT+innerH, y2:padT+innerH, class:'baseline'}, svg);
+  if(opts.eixo){ const te = el('text', {x:2, y:11, class:'axis-title', 'text-anchor':'start'}, svg); te.textContent = opts.eixo; }
   const slot = innerW / n, barW = Math.max(1, slot - Math.max(0.6, slot * 0.25));
   const medidor = el('text', {x:0, y:-100, class:'axis-label'}, svg);
   medidor.textContent = String(opts.labels[n - 1]);
