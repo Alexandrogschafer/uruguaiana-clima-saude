@@ -261,9 +261,12 @@ bairro/setor na fonte) e aparecem nos painéis:
   série histórica diária da régua (desde 1940) e telemetria de 15 minutos
   por período, com idempotência e metadado `.json` irmão. Não há coleta
   agendada: cada atualização é uma execução do script. Os painéis mostram
-  as máximas anuais e a média diária do último ano; enquanto uma cheia
-  estiver em curso, os números dela ficam em preparação e a série
-  publicada para antes do evento.
+  as máximas anuais (consolidadas, sem o ano de uma cheia ainda não
+  conferida) e, nos gráficos de nível e vazão, a média diária da
+  telemetria dos últimos 12 meses até o último dia completo, rotulada
+  como provisória depois do fim da série histórica da ANA, com as cotas
+  das manchas do SGB como referência. Pico, duração, posição na série e
+  tempo de retorno de uma cheia só entram depois da conferência.
 - **Risco geológico (CPRM):** Carta de Suscetibilidade a Movimentos
   Gravitacionais de Massa e Inundações — área por classe na tela de
   riscos; ainda não publicada como camada do mapa.
