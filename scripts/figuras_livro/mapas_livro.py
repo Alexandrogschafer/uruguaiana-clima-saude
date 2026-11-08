@@ -1,0 +1,384 @@
+"""
+Mapas e esquema do livro, no padrão de estilo.py (rodada A19).
+
+Cada função devolve (fig, meta), como em figuras_livro.py, que as registra no
+CSV de controle. Só camadas livres de config/paineis_ativos.csv; os arquivos
+lidos são os que o registro aponta (data/geoportal, só leitura) ou o bruto da
+mesma fonte quando o registro aponta uma imagem (relevo: TB05 aponta o PNG do
+portal; aqui se usa o MDT ANADEM bruto de que ele deriva).
+
+Nenhum ponto de endereço. Pontos de equipamento público (escolas do INEP,
+unidades de saúde do cadastro revisado) e de poços do SIAGAS são cadastros
+públicos de equipamentos, não endereços de domicílio.
+
+Tudo em EPSG:31981 antes de desenhar. O polígono do município vem de
+scripts/utils/recorte_municipio.py.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import geopandas as gpd
+import matplotlib.colors as mcolors
+import numpy as np
+import pandas as pd
+import rasterio
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from rasterio.enums import Resampling
+from rasterio.features import geometry_mask
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils"))
+import estilo as E  # noqa: E402
+from recorte_municipio import carregar_area_estudo  # noqa: E402
+
+RAIZ = E.RAIZ
+G = RAIZ / "data" / "geoportal"
+R = RAIZ / "data" / "raw"
+P = RAIZ / "data" / "processed"
+C = E.CORES
+CRS = E.CRS_MAPA
+
+
+def municipio() -> gpd.GeoDataFrame:
+    return carregar_area_estudo().to_crs(CRS)
+
+
+def ler(caminho: Path, **kw) -> gpd.GeoDataFrame:
+    return gpd.read_file(caminho, **kw).to_crs(CRS)
+
+
+def limite(ax, mun, **kw):
+    mun.boundary.plot(ax=ax, color=C["tinta"], lw=kw.pop("lw", 0.7), ls=kw.pop("ls", "--"), zorder=kw.pop("zorder", 10), **kw)
+
+
+def enquadrar(ax, gdf, margem=0.03):
+    x0, y0, x1, y1 = gdf.total_bounds
+    dx, dy = (x1 - x0) * margem, (y1 - y0) * margem
+    ax.set_xlim(x0 - dx, x1 + dx)
+    ax.set_ylim(y0 - dy, y1 + dy)
+
+
+# ---------------------------------------------------------------- 1.2 relevo
+HIPSO = mcolors.LinearSegmentedColormap.from_list(
+    "hipso", ["#2f6b4f", "#6f9e5f", "#b9c27f", "#e2cf8f", "#cfa46a", "#a2754e", "#7a5a44"])
+
+
+def fig_1_2(saida):
+    arq = R / "raster" / "mdt_anadem_atual_30m.tif"
+    mun = municipio()
+    fator = 3  # 30 m -> 90 m: no tamanho impresso (16 cm para ~115 km) um pixel de 90 m tem ~0,1 mm
+    with rasterio.open(arq) as src:
+        if str(src.crs) != CRS:
+            raise ValueError(f"MDT fora do CRS de trabalho: {src.crs}")
+        h, w = src.height // fator, src.width // fator
+        z = src.read(1, out_shape=(h, w), resampling=Resampling.average).astype(float)
+        tr = src.transform * src.transform.scale(src.width / w, src.height / h)
+        nod = src.nodata
+    z[z == nod] = np.nan
+    fora = geometry_mask(mun.geometry, out_shape=z.shape, transform=tr)
+    z[fora] = np.nan
+    # relevo sombreado (azimute 315°, elevação 45°), exagero vertical 3 para a planície
+    res = tr.a
+    gy, gx = np.gradient(np.nan_to_num(z, nan=np.nanmean(z)) * 3, res)
+    decl = np.pi / 2 - np.arctan(np.hypot(gx, gy))
+    asp = np.arctan2(-gx, gy)
+    az, alt = np.radians(315), np.radians(45)
+    sombra = np.sin(alt) * np.sin(decl) + np.cos(alt) * np.cos(decl) * np.cos(az - asp)
+    sombra = np.where(np.isnan(z), np.nan, sombra)
+    ext = (tr.c, tr.c + tr.a * w, tr.f + tr.e * h, tr.f)
+    fig, ax = E.nova_figura(10)
+    E.eixo_mapa(ax)
+    vmin, vmax = np.nanmin(z), np.nanmax(z)
+    im = ax.imshow(z, extent=ext, cmap=HIPSO, vmin=vmin, vmax=vmax, interpolation="nearest", zorder=1)
+    ax.imshow(sombra, extent=ext, cmap="gray", alpha=0.35, interpolation="bilinear", zorder=2)
+    limite(ax, mun)
+    enquadrar(ax, mun)
+    cb = fig.colorbar(im, ax=ax, shrink=0.6, pad=0.02, aspect=18)
+    cb.set_label("Altitude (m)", fontsize=E.TAM_TEXTO - 0.5)
+    cb.ax.tick_params(labelsize=E.TAM_TEXTO - 1.5)
+    cb.outline.set_linewidth(0.4)
+    E.barra_escala(ax, 20)
+    E.seta_norte(ax)
+    E.nota_crs(ax)
+    ax.annotate(f"mínima {E.num(np.nanmin(z), 0)} m\nmáxima {E.num(np.nanmax(z), 0)} m", (0.02, 0.97),
+                xycoords="axes fraction", va="top", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"])
+    E.rodape(fig, "Fonte: ANADEM v1 (modelo digital de terreno, 30 m, reamostrado a 90 m); limite municipal: IBGE. Sombreado: azimute 315°, elevação 45°.")
+    return fig, {"produto": [arq], "fonte": "ANADEM — Modelo Digital de Terreno para a América do Sul (Laipelt et al., 2024); IBGE, malha municipal",
+                 "ativos": "TB05 (livre; MDT bruto do qual deriva o PNG registrado); TB01 (livre)"}
+
+
+# ---------------------------------------------------------------- 1.3 pedologia
+CORES_SOLO = {"RLm": "#c9a46b", "MEk": "#5b4636", "SXe": "#9fb7a3", "FTd": "#d98c5f", "VEk": "#7a7a8c",
+              "RLk": "#e3cf9e", "PVva": "#b5523b", "AR": "#9e9e9e", "RLd": "#efe2c2", "RYve": "#8fb3c9"}
+
+
+def fig_1_3(saida):
+    arq = G / "pedologia.geojson"
+    mun = municipio()
+    p = gpd.clip(ler(arq), mun)
+    p = p[~p["legenda"].isin(["Corpo d'água continental", "Área Urbana"])].copy()
+    p = p[p.area > 0]
+    p["cod"] = p["legenda"].str.split(" - ").str[0].str.strip()
+    p["nome"] = p["legenda"].str.split(" - ", n=1).str[1].str.strip()
+    area = p.dissolve("cod", aggfunc={"nome": "first"})
+    area["km2"] = area.area / 1e6
+    area = area[area.km2 >= 1].sort_values("km2", ascending=False)  # classes com menos de 1 km² ficam fora da legenda
+    fig, ax = E.nova_figura(10)
+    E.eixo_mapa(ax)
+    for cod, g in area.iterrows():
+        gpd.GeoSeries([g.geometry], crs=CRS).plot(ax=ax, color=CORES_SOLO.get(cod, "#cccccc"), edgecolor="white", lw=0.2, zorder=2)
+    # rótulo com o código no maior polígono de cada classe com área > 30 km²
+    for cod, g in area[area.km2 > 30].iterrows():
+        partes = gpd.GeoSeries([g.geometry], crs=CRS).explode(index_parts=False)
+        maior = partes.iloc[partes.area.argmax()]
+        pt = maior.representative_point()
+        escuro = cod in ("MEk", "VEk", "PVva")
+        ax.text(pt.x, pt.y, cod, ha="center", va="center", fontsize=E.TAM_TEXTO - 1.5, fontweight="bold",
+                color="white" if escuro else C["tinta"], zorder=5)
+    agua = gpd.clip(ler(arq), mun)
+    agua = agua[agua["legenda"] == "Corpo d'água continental"]
+    agua.plot(ax=ax, color="#cfe3ee", edgecolor="none", zorder=1)
+    limite(ax, mun)
+    enquadrar(ax, mun)
+    leg = [Patch(facecolor=CORES_SOLO.get(cod, "#cccccc"), edgecolor=C["base"], lw=0.3,
+                 label=f"{cod} — {g.nome} ({E.milhar(round(g.km2))} km²)") for cod, g in area.iterrows()]
+    leg.append(Patch(facecolor="#cfe3ee", edgecolor=C["base"], lw=0.3, label="corpo d'água"))
+    fig.legend(handles=leg, loc="outside right center", fontsize=E.TAM_TEXTO - 2, handlelength=1.2,
+               title="Classe de solo (SiBCS)", title_fontsize=E.TAM_TEXTO - 1.5, alignment="left")
+    E.barra_escala(ax, 20)
+    E.seta_norte(ax, pos=(0.06, 0.90))
+    E.nota_crs(ax)
+    E.rodape(fig, "Fonte: IBGE, BDiA — Pedologia, escala 1:250.000 (contexto regional; não serve para leitura de lote). Limite municipal: IBGE.")
+    return fig, {"produto": [arq], "fonte": "IBGE, Banco de Dados de Informações Ambientais (BDiA), Pedologia 1:250.000",
+                 "ativos": "TB12 (livre); TB01 (livre)"}
+
+
+# ---------------------------------------------------------------- 1.4 hidrografia e poços
+def fig_1_4(saida):
+    arq_h, arq_p, arq_a = G / "rede-hidrografica.geojson", G / "pocos-agua-subterranea.geojson", \
+        R / "vetor" / "hidrografia-area-agua_osm_atual_vetorial.gpkg"
+    mun = municipio()
+    rede = gpd.clip(ler(arq_h), mun)
+    pocos = gpd.clip(ler(arq_p), mun)
+    agua = gpd.clip(ler(arq_a), mun.buffer(3000))
+    # espessura pela área de drenagem acumulada (km²) do trecho; nuordemcda da BHO não é Strahler
+    adren = pd.to_numeric(rede["nuareabacc"], errors="coerce").fillna(0)
+    fig, ax = E.nova_figura(10)
+    E.eixo_mapa(ax)
+    mun.plot(ax=ax, color="#f7f6f3", edgecolor="none", zorder=0)
+    agua.plot(ax=ax, color="#bcd9e8", edgecolor="none", zorder=1)
+    for lo, hi, lw in ((0, 10, 0.2), (10, 100, 0.45), (100, 1000, 0.9), (1000, np.inf, 1.5)):
+        sel = rede[(adren >= lo) & (adren < hi)]
+        if len(sel):
+            sel.plot(ax=ax, color="#3a7ca5", lw=lw, zorder=2)
+    pocos.plot(ax=ax, marker="^", markersize=7, color=C["laranja"], edgecolor=C["tinta"], linewidth=0.25, zorder=4)
+    limite(ax, mun)
+    enquadrar(ax, mun)
+    leg = [Line2D([], [], color="#3a7ca5", lw=0.2, label="drenagem < 10 km²"),
+           Line2D([], [], color="#3a7ca5", lw=0.45, label="10 a 100 km²"),
+           Line2D([], [], color="#3a7ca5", lw=0.9, label="100 a 1.000 km²"),
+           Line2D([], [], color="#3a7ca5", lw=1.5, label="mais de 1.000 km²"),
+           Patch(facecolor="#bcd9e8", label="rio, lagos e açudes"),
+           Line2D([], [], marker="^", ls="", color=C["laranja"], markeredgecolor=C["tinta"], markeredgewidth=0.3,
+                  label=f"poço ({len(pocos)})"),
+           Line2D([], [], color=C["tinta"], ls="--", lw=0.7, label="limite municipal")]
+    fig.legend(handles=leg, loc="outside right center", fontsize=E.TAM_TEXTO - 1.5, handlelength=1.6,
+               title="Curso d'água (ANA/BHO)", title_fontsize=E.TAM_TEXTO - 1.5, alignment="left")
+    E.barra_escala(ax, 20)
+    E.seta_norte(ax, pos=(0.06, 0.90))
+    E.nota_crs(ax)
+    E.rodape(fig, "Fonte: ANA, BHO 6.2.4 (cursos d'água; espessura pela área de drenagem); SGB/CPRM, SIAGAS (poços); OpenStreetMap (áreas de água).")
+    return fig, {"produto": [arq_h, arq_p, arq_a],
+                 "fonte": "ANA, BHO; Serviço Geológico do Brasil, SIAGAS; © colaboradores do OpenStreetMap (ODbL)",
+                 "ativos": "TB08 (livre); TB14 (livre); TB09 (livre); TB01 (livre)"}
+
+
+# ---------------------------------------------------------------- 4.4 áreas sujeitas a inundação
+def fig_4_4(saida):
+    arq_s = R / "vetor" / "relatorio-setorizacao-risco_sgb_2014_02-sig-uruguaiana-rs-risco.zip"
+    arq_b = R / "vetor" / "populacao-areas-de-risco_ibge_2018_bater.zip"
+    arq_bairros = G / "bairros.geojson"
+    arq_agua = R / "vetor" / "hidrografia-area-agua_osm_atual_vetorial.gpkg"
+    mun = municipio()
+    setores = ler(f"zip://{arq_s}!Shape/RS_UR_SR_CPRM.shp")
+    bater = gpd.read_file(f"zip://{arq_b}")
+    bater = bater[bater["GEO_MUN"].astype(str).str.startswith(str(mun.get("codarea", ["4322400"]).iloc[0])[:7])].to_crs(CRS)
+    bairros = ler(arq_bairros)
+    agua = gpd.clip(ler(arq_agua), mun.buffer(5000))
+    quadro = pd.concat([setores.geometry, bater.geometry, bairros.geometry]).total_bounds
+    fig, ax = E.nova_figura(10)
+    E.eixo_mapa(ax)
+    agua.plot(ax=ax, color="#d6e8f0", edgecolor="none", zorder=0)
+    bairros.plot(ax=ax, facecolor="#f7f6f3", edgecolor=C["contexto"], lw=0.4, zorder=1)
+    col_nome = "NM_BAIRRO" if "NM_BAIRRO" in bairros else [c for c in bairros.columns if "nome" in c.lower() or "NM_" in c][0]
+    import matplotlib.patheffects as pe
+    usados = []
+    for _, b in bairros.iterrows():
+        pt = b.geometry.representative_point()
+        x, y = pt.x, pt.y
+        while any(abs(x - ux) < 900 and abs(y - uy) < 160 for ux, uy in usados):  # afasta rótulos colados
+            y -= 180
+        usados.append((x, y))
+        ax.text(x, y, str(b[col_nome]), ha="center", va="center", fontsize=4.2, color=C["tinta2"], zorder=6,
+                path_effects=[pe.withStroke(linewidth=1.5, foreground="white")])
+    setores.plot(ax=ax, facecolor=mcolors.to_rgba(C["laranja"], 0.30), edgecolor=C["laranja"], lw=1.1, zorder=3)
+    bater.plot(ax=ax, facecolor="none", edgecolor=C["primaria"], lw=1.1, ls="--", hatch="////", zorder=4)
+    for i, (_, s) in enumerate(setores.sort_values(setores.columns[0]).iterrows(), 1):
+        pt = s.geometry.representative_point()
+        ax.text(pt.x - 180, pt.y + 120, f"S{i}", fontsize=E.TAM_TEXTO - 1, fontweight="bold", color=C["laranja"], ha="center",
+                va="center", zorder=7, bbox=dict(boxstyle="round,pad=0.12", facecolor="white", edgecolor="none", alpha=0.8))
+    for i, (_, s) in enumerate(bater.sort_values("GEO_BATER").iterrows(), 1):
+        pt = s.geometry.representative_point()
+        ax.text(pt.x + 180, pt.y - 120, f"A{i}", fontsize=E.TAM_TEXTO - 1, fontweight="bold", color=C["primaria"], ha="center",
+                va="center", zorder=7, bbox=dict(boxstyle="round,pad=0.12", facecolor="white", edgecolor="none", alpha=0.8))
+    x0, y0, x1, y1 = quadro
+    dx, dy = (x1 - x0) * 0.04, (y1 - y0) * 0.04
+    ax.set_xlim(x0 - dx, x1 + dx)
+    ax.set_ylim(y0 - dy, y1 + dy)
+    limite(ax, mun, lw=0.6)
+    leg = [Patch(facecolor=mcolors.to_rgba(C["laranja"], 0.30), edgecolor=C["laranja"], lw=1.1,
+                 label=f"SGB — setorização de risco, 2014 (S1–S{len(setores)})"),
+           Patch(facecolor="none", edgecolor=C["primaria"], lw=1.1, ls="--", hatch="////",
+                 label=f"IBGE — áreas de risco, 2018 (A1–A{len(bater)})"),
+           Patch(facecolor="#f7f6f3", edgecolor=C["contexto"], lw=0.4, label="bairros (IBGE, Censo 2022)"),
+           Patch(facecolor="#d6e8f0", label="rio Uruguai e áreas de água")]
+    ax.legend(handles=leg, loc="lower right", fontsize=E.TAM_TEXTO - 1.5, frameon=True, facecolor="white",
+              edgecolor="none", framealpha=0.9)
+    E.barra_escala(ax, 2, pos=(0.04, 0.05))
+    E.seta_norte(ax, pos=(0.05, 0.90))
+    ax.text(0.99, 0.985, "SIRGAS 2000 / UTM 21S (EPSG:31981)", transform=ax.transAxes, ha="right", va="top",
+            fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"], zorder=20)
+    E.rodape(fig, "Fonte: SGB/CPRM, setorização de risco geológico de Uruguaiana (2014); IBGE, População em áreas de risco (BATER, 2018); IBGE, bairros 2022.")
+    return fig, {"produto": [arq_s, arq_b, arq_bairros, arq_agua],
+                 "fonte": "Serviço Geológico do Brasil, Setorização de áreas de risco geológico — Uruguaiana (2014); IBGE, População em áreas de risco no Brasil (2018); IBGE, Censo 2022, bairros",
+                 "ativos": "RD03 (livre); RD04 (livre); TB02 (livre); TB09 (livre)"}
+
+
+# ---------------------------------------------------------------- 8.4 malha viária e equipamentos
+def fig_8_4(saida):
+    arq_dnit, arq_osm = G / "malha-viaria-dnit.geojson", G / "malha-viaria.geojson"
+    arq_esc, arq_ubs = G / "escolas-inep.geojson", G / "unidades-saude-esf-ubs.geojson"
+    mun = municipio()
+    dnit = ler(arq_dnit)
+    osm = gpd.clip(ler(arq_osm), mun)
+    esc = gpd.clip(ler(arq_esc), mun)
+    ubs = gpd.clip(ler(arq_ubs), mun)
+    hw = osm["highway"].astype(str) if "highway" in osm else pd.Series("", index=osm.index)
+    principais = hw.str.contains("primary|secondary|trunk|tertiary")
+    fig, axs = E.nova_figura(10, mosaico=[["mun", "urb"]], width_ratios=[1, 1.05])
+    a1, a2 = axs["mun"], axs["urb"]
+    # recorte urbano: envoltória dos equipamentos urbanos + margem
+    pts = pd.concat([esc.geometry, ubs.geometry])
+    nucleo = pts[pts.distance(pts.unary_union.centroid) < 8000]
+    ux0, uy0, ux1, uy1 = nucleo.total_bounds
+    lado = max(ux1 - ux0, uy1 - uy0) * 1.12
+    cx, cy = (ux0 + ux1) / 2, (uy0 + uy1) / 2
+    for ax, urbano in ((a1, False), (a2, True)):
+        E.eixo_mapa(ax)
+        mun.plot(ax=ax, color="#f7f6f3", edgecolor="none", zorder=0)
+        if urbano:
+            osm.plot(ax=ax, color=C["contexto"], lw=0.25, zorder=1)
+        else:
+            osm[principais].plot(ax=ax, color=C["contexto"], lw=0.4, zorder=1)
+        dnit.plot(ax=ax, color=C["destaque"], lw=1.6 if not urbano else 2.0, zorder=2)
+        esc.plot(ax=ax, marker="s", markersize=7 if not urbano else 10, color=C["amarelo"], edgecolor=C["tinta"], linewidth=0.3, zorder=4)
+        ubs.plot(ax=ax, marker="o", markersize=8 if not urbano else 12, color=C["primaria"], edgecolor="white", linewidth=0.4, zorder=5)
+        limite(ax, mun, lw=0.6)
+    enquadrar(a1, mun)
+    a2.set_xlim(cx - lado / 2, cx + lado / 2)
+    a2.set_ylim(cy - lado / 2, cy + lado / 2)
+    a1.add_patch(__import__("matplotlib").patches.Rectangle((cx - lado / 2, cy - lado / 2), lado, lado, fill=False,
+                                                             edgecolor=C["tinta"], lw=0.7, zorder=8))
+    a1.annotate("área urbana →", (cx + lado / 2, cy + lado / 2), xytext=(3, 3), textcoords="offset points",
+                fontsize=E.TAM_TEXTO - 2, color=C["tinta"], zorder=8)
+    # rótulo das rodovias federais no mapa do município
+    if "vl_br" in dnit:
+        for br, g in dnit.dissolve("vl_br").iterrows():
+            linha = g.geometry
+            pt = linha.interpolate(0.5, normalized=True) if hasattr(linha, "interpolate") else linha.centroid
+            if mun.geometry.iloc[0].buffer(2000).contains(pt):
+                a1.text(pt.x, pt.y, f"BR-{int(float(br)):03d}", fontsize=E.TAM_TEXTO - 2, color=C["destaque"],
+                        fontweight="bold", ha="center", va="center", zorder=9,
+                        bbox=dict(boxstyle="round,pad=0.1", facecolor="white", edgecolor="none", alpha=0.85))
+    leg = [Line2D([], [], color=C["destaque"], lw=1.8, label="rodovia federal (DNIT)"),
+           Line2D([], [], color=C["contexto"], lw=0.6, label="vias (OpenStreetMap)"),
+           Line2D([], [], marker="s", ls="", color=C["amarelo"], markeredgecolor=C["tinta"], markeredgewidth=0.3,
+                  label=f"escola (INEP, {len(esc)})"),
+           Line2D([], [], marker="o", ls="", color=C["primaria"], markeredgecolor="white", label=f"unidade de saúde ESF/UBS ({len(ubs)})")]
+    fig.legend(handles=leg, loc="lower center", ncol=4, bbox_to_anchor=(0.5, 0.055), fontsize=E.TAM_TEXTO - 1.5)
+    fig.get_layout_engine().set(rect=(0, 0.13, 1, 0.87))
+    E.barra_escala(a1, 20)
+    E.barra_escala(a2, 2)
+    E.seta_norte(a1, pos=(0.06, 0.90))
+    E.nota_crs(a2)
+    E.rodape(fig, "Fonte: DNIT, SNV (202607A); © colaboradores do OpenStreetMap (ODbL); INEP, Catálogo de Escolas; CNES, cadastro revisado das unidades (2026).")
+    return fig, {"produto": [arq_dnit, arq_osm, arq_esc, arq_ubs],
+                 "fonte": "DNIT, Sistema Nacional de Viação; © colaboradores do OpenStreetMap (ODbL); INEP, Catálogo de Escolas; Ministério da Saúde, CNES (cadastro revisado pelo projeto)",
+                 "ativos": "IF05 (livre); IF04 (livre); IF03 (livre); SA01 (livre, selo em_confirmacao)"}
+
+
+# ---------------------------------------------------------------- 3.4 esquema do zero da régua
+def fig_3_4(saida):
+    import matplotlib.patches as mpatches
+    from matplotlib.ticker import FuncFormatter, MultipleLocator
+    z_sgb, z_ant, cheia = 38.627, 39.46, 13.58
+    pd_cota = 53.0
+    fig, ax = E.nova_figura(10)
+    ax.grid(False)
+    ax.set_ylim(36.9, 54.6)
+    ax.set_xlim(0, 10)
+    ax.set_xticks([])
+    ax.spines["bottom"].set_visible(False)
+    ax.set_ylabel("Altitude (m acima do nível do mar)")
+    ax.yaxis.set_major_locator(MultipleLocator(1))
+    ax.tick_params(axis="y", length=2.5)
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: E.num(v, 0) if v >= 38 else ""))
+    larg = 0.5
+
+    def regua(x, zero, cor, titulo, mk):
+        ax.add_patch(mpatches.Rectangle((x, zero), larg, 14.2, facecolor="white", edgecolor=cor, lw=1.0, zorder=3))
+        for m in range(0, 15):
+            ax.plot([x + larg - (0.4 if m % 5 == 0 else 0.25), x + larg], [zero + m] * 2, color=cor, lw=0.7, zorder=4)
+            if m % 2 == 0:
+                ax.text(x - 0.07, zero + m, f"{m}", fontsize=E.TAM_TEXTO - 2.5, color=cor, va="center", ha="right", zorder=4)
+        ax.plot([x, x + larg + 0.2], [zero, zero], color=cor, lw=1.4, zorder=5)
+        ax.plot(x + larg / 2, zero, marker=mk, color=cor, markersize=5, zorder=6)
+        alt = zero + cheia
+        ax.plot([x - 0.2, x + larg + 0.2], [alt, alt], color=cor, lw=1.4, ls="--", zorder=5)
+        ax.plot(x + larg / 2, alt, marker=mk, color=cor, markersize=5, markerfacecolor="white", zorder=6)
+        ax.text(x + larg / 2, 37.0, titulo, ha="center", va="bottom", fontsize=E.TAM_TEXTO - 1.5, color=cor)
+        ax.text(x - 0.45, zero + 7, "metros na régua", rotation=90, ha="center", va="center", fontsize=E.TAM_TEXTO - 2.5, color=cor)
+        return alt
+
+    x1, x2 = 1.6, 5.6
+    a1 = regua(x1, z_sgb, C["primaria"], "zero medido pelo SGB", "o")
+    a2 = regua(x2, z_ant, C["laranja"], "zero usado nos estudos anteriores", "s")
+    dx = larg + 0.3
+    ax.text(x1 + dx, z_sgb, f"zero = {E.num(z_sgb, 3)} m", ha="left", va="center", fontsize=E.TAM_TEXTO - 1, color=C["primaria"])
+    ax.text(x2 + dx, z_ant, f"zero = {E.num(z_ant, 2)} m", ha="left", va="center", fontsize=E.TAM_TEXTO - 1, color=C["laranja"])
+    # diferença entre os zeros: chave vertical à esquerda da segunda régua
+    xb = x2 - 0.75
+    ax.plot([xb, xb], [z_sgb, z_ant], color=C["tinta2"], lw=0.8)
+    for yy in (z_sgb, z_ant):
+        ax.plot([xb - 0.06, xb + 0.06], [yy, yy], color=C["tinta2"], lw=0.8)
+    ax.text(xb - 0.1, (z_sgb + z_ant) / 2, f"{E.num(100 * (z_ant - z_sgb), 0)} cm", ha="right", va="center",
+            fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"])
+    ax.text(x1 + dx, a1, f"cheia de 1983: {E.milhar(round(cheia * 100))} cm na régua\n→ {E.num(a1, 2)} m de altitude",
+            ha="left", va="center", fontsize=E.TAM_TEXTO - 1, color=C["primaria"])
+    ax.text(x2 + dx, a2 - 0.25, f"a mesma leitura (1.358 cm)\n→ {E.num(a2, 2)} m de altitude", ha="left", va="top",
+            fontsize=E.TAM_TEXTO - 1, color=C["laranja"])
+    ax.axhline(pd_cota, xmin=0.05, xmax=0.99, color=C["tinta"], lw=0.8, ls=":", zorder=2)
+    ax.text(0.25, pd_cota + 0.15, "cota de 53 m citada no Plano Diretor\n(referência de texto, sem camada)", ha="left",
+            va="bottom", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
+    ax.text(9.9, 45.2, "A régua mede a altura do rio a partir\nde um zero fixo; somar o zero à leitura\n"
+                       "dá a altitude da água. Com o zero dos\nestudos anteriores, a cheia de 1983\n"
+                       f"chega a {E.num(a2, 2)} m, junto da cota de 53 m;\ncom o zero do SGB, a {E.num(a1, 2)} m.",
+            ha="right", va="center", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"], linespacing=1.3)
+    E.rodape(fig, "Esquema sem escala horizontal. Valores: SGB (2023), zero da estação 77150000; estudos anteriores; "
+                  "ANA (cheia de 1983); Plano Diretor (cota citada).")
+    return fig, {"produto": [], "fonte": "Valores: SGB (2023), zero da régua da estação 77150000 (38,627 m); estudos anteriores (39,46 m); ANA, HidroWeb (cheia de 1983, 1.358 cm); Plano Diretor de Uruguaiana (cota de 53 m, citada em texto)",
+                 "ativos": "IN04 (livre); cota do Plano Diretor citada como texto, sem camada"}

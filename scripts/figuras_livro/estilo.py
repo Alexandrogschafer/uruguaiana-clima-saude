@@ -127,15 +127,65 @@ def aplicar_padrao() -> None:
     })
 
 
-def nova_figura(altura_cm: float = 9.0, nrows: int = 1, ncols: int = 1, **kw):
-    """Figura paisagem 16 x altura cm; reserva a faixa do rodapé."""
+def nova_figura(altura_cm: float = 9.0, nrows: int = 1, ncols: int = 1, mosaico=None, **kw):
+    """Figura paisagem 16 x altura cm; reserva a faixa do rodapé.
+
+    mosaico: lista de listas para plt.subplot_mosaic (devolve dict de eixos);
+    width_ratios/height_ratios vão em kw.
+    """
     if altura_cm not in ALTURAS_CM:
         raise ValueError(f"altura deve ser uma de {ALTURAS_CM} cm")
     aplicar_padrao()
-    fig, ax = plt.subplots(nrows, ncols, figsize=(LARGURA_CM * CM, altura_cm * CM), **kw)
+    tam = (LARGURA_CM * CM, altura_cm * CM)
+    if mosaico is not None:
+        fig, ax = plt.subplot_mosaic(mosaico, figsize=tam, **kw)
+    else:
+        fig, ax = plt.subplots(nrows, ncols, figsize=tam, **kw)
     # rodapé ocupa ~0,55 cm na base
     fig.set_layout_engine("constrained", rect=(0, 0.55 / altura_cm, 1, 1 - 0.55 / altura_cm), h_pad=0.04, w_pad=0.04)
     return fig, ax
+
+
+# ---------------------------------------------------------------- mapas
+CRS_MAPA = "EPSG:31981"  # SIRGAS 2000 / UTM 21S, CRS de trabalho do projeto
+
+
+def eixo_mapa(ax) -> None:
+    """Eixo de mapa: proporção 1:1, sem ticks nem grade, moldura fina."""
+    ax.set_aspect("equal")
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.grid(False)
+    for lado in ("top", "right", "bottom", "left"):
+        ax.spines[lado].set_visible(True)
+        ax.spines[lado].set_color(CORES["base"])
+        ax.spines[lado].set_linewidth(0.5)
+
+
+def barra_escala(ax, km: float, pos=(0.04, 0.05)) -> None:
+    """Barra de escala em km (o eixo precisa estar em metros, CRS projetado)."""
+    x0, x1 = ax.get_xlim()
+    y0, y1 = ax.get_ylim()
+    bx = x0 + pos[0] * (x1 - x0)
+    by = y0 + pos[1] * (y1 - y0)
+    m = km * 1000
+    h = 0.012 * (y1 - y0)
+    ax.add_patch(plt.Rectangle((bx, by), m / 2, h, facecolor=CORES["tinta"], edgecolor=CORES["tinta"], lw=0.5, zorder=20))
+    ax.add_patch(plt.Rectangle((bx + m / 2, by), m / 2, h, facecolor="white", edgecolor=CORES["tinta"], lw=0.5, zorder=20))
+    for xx, t in ((bx, "0"), (bx + m / 2, num(km / 2, 0) if km / 2 >= 1 else num(km / 2, 1)), (bx + m, f"{num(km, 0)} km")):
+        ax.text(xx, by + 1.8 * h, t, ha="center", va="bottom", fontsize=TAM_TEXTO - 2, color=CORES["tinta"], zorder=20)
+
+
+def seta_norte(ax, pos=(0.95, 0.90)) -> None:
+    """Seta de norte (o norte da grade UTM coincide com o geográfico a menos de 1° aqui)."""
+    ax.annotate("N", xy=pos, xytext=(pos[0], pos[1] - 0.09), xycoords="axes fraction", textcoords="axes fraction",
+                ha="center", va="center", fontsize=TAM_TEXTO - 0.5, color=CORES["tinta"], fontweight="bold",
+                arrowprops=dict(arrowstyle="-|>", color=CORES["tinta"], lw=0.8), zorder=20)
+
+
+def nota_crs(ax, extra: str = "", pos=(0.99, 0.01)) -> None:
+    ax.text(*pos, f"SIRGAS 2000 / UTM 21S (EPSG:31981){extra}", transform=ax.transAxes, ha="right", va="bottom",
+            fontsize=TAM_TEXTO - 2.5, color=CORES["tinta2"], zorder=20)
 
 
 def rodape(fig, texto: str) -> None:

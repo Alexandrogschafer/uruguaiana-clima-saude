@@ -6,18 +6,17 @@ existente no repositório e devolve os metadados da linha do CSV de controle.
 Nada é baixado. Quando falta o produto, a função levanta Pendente com o
 motivo, e o item vai para a lista de pendentes, sem figura.
 
-Origem dos dados: data/processed/ quando o produto existe lá; para as séries
-municipais oficiais (SIM, SIH, SINAN, PAM, PIB, RAIS, CadÚnico, ANATEL,
-queimadas) o produto pronto do projeto é a tabela municipal gravada pelo
-script de download em data/raw/ — é a mesma tabela que alimenta os painéis.
-Só se soma por ano o que vem por mês, e a soma é conferida contra o JSON
-do painel quando ele existe. Nenhum arquivo do portal ou dos painéis é
-alterado.
+Origem dos dados: todos os gráficos leem produtos de data/processed/ (rodada
+A19: as tabelas municipais antes lidas de data/raw foram levadas para
+data/processed por scripts/processamento/tabelas_municipais_livro.py, e a
+série de DEC/FEC passou a ser gerada por
+scripts/processamento/energia_continuidade_municipal.py). Os mapas
+(mapas_livro.py) leem as camadas que config/paineis_ativos.csv registra.
+Nenhum arquivo do portal ou dos painéis é alterado.
 
 Nenhuma figura usa ponto de endereço nem camada bloqueada ou dependente de
-conferência (ver config/paineis_ativos.csv); a coluna ativos_registro do CSV
-de controle diz quais ativos do registro cada figura usa ("sem registro"
-quando a fonte não tem linha no registro).
+conferência; a coluna ativos_registro do CSV de controle diz quais ativos
+do registro cada figura usa.
 
 Uso:
     python scripts/figuras_livro/figuras_livro.py --saida <pasta> [--so fig_2-1 ...]
@@ -45,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils"))
 import estilo as E  # noqa: E402
 from tendencia import mann_kendall_sen  # noqa: E402
+import mapas_livro as M  # noqa: E402
 
 RAIZ = E.RAIZ
 P = RAIZ / "data" / "processed"
@@ -128,7 +128,7 @@ def fig_2_1(saida):
     E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–2025; {FONTE_NORMAIS}.")
     return fig, {"produto": [P / "clima_br-dwgd_1961-2025_mensal.csv", P / "clima_inmet-normais_1961-2020_mensal.csv"],
                  "fonte": "Xavier, Scanlon, King e Alves (2022), BR-DWGD v3.2.4; INMET, Normais Climatológicas do Brasil 1991–2020",
-                 "ativos": "sem registro (BR-DWGD; normais INMET)"}
+                 "ativos": "CA19 (livre); CA20 (livre)"}
 
 
 def fig_2_2(saida):
@@ -158,7 +158,7 @@ def fig_2_2(saida):
     E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–2025; normais: {FONTE_NORMAIS}.")
     return fig, {"produto": [P / "clima_br-dwgd_1961-2025_mensal.csv", P / "clima_inmet-normais_1961-2020_mensal.csv"],
                  "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4; INMET, Normais Climatológicas 1961–1990, 1981–2010 e 1991–2020",
-                 "ativos": "sem registro (BR-DWGD; normais INMET)"}
+                 "ativos": "CA19 (livre); CA20 (livre)"}
 
 
 def fig_2_3(saida):
@@ -180,7 +180,7 @@ def fig_2_3(saida):
     E.rodape(fig, f"Fonte: {FONTE_NORMAIS}, normal 1991–2020.")
     return fig, {"produto": [P / "clima_inmet-normais_1961-2020_mensal.csv"],
                  "fonte": "INMET, Normais Climatológicas do Brasil 1991–2020, estação 83927",
-                 "ativos": "sem registro (normais INMET)"}
+                 "ativos": "CA20 (livre)"}
 
 
 def fig_2_4(saida):
@@ -209,20 +209,18 @@ def fig_2_4(saida):
     E.rodape(fig, "Fonte: estações de entrada de Tmax do BR-DWGD v3.2.4 (Xavier et al., 2022), célula da área urbana, 2006–2025.")
     return fig, {"produto": [P / "clima_br-dwgd-estacoes-entrada-tmax_2006-2025_anual.csv"],
                  "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4, dados observados de entrada (Tmax)",
-                 "ativos": "sem registro (BR-DWGD)"}
+                 "ativos": "CA19 (livre)"}
 
 
 # ---------------------------------------------------------------- capítulo 3
 def fig_3_3(saida):
-    import geopandas as gpd
-
     r = pd.read_csv(P / "rio_regua_1940-2026_anual.csv")
     r = r[~r["ano_parcial_ou_lacuna"]]  # só anos completos; exclui 2026 (cheia em curso)
     n = len(r)
     s = r.sort_values("maxima_cm", ascending=False).reset_index(drop=True)
     s["tr"] = (n + 1) / (s.index + 1)  # posição de plotagem de Weibull
-    sgb = gpd.read_file(R / "vetor" / "cotas-inundacao_sgb_atual_vetorial.gpkg", ignore_geometry=True)
-    sgb = sgb.drop_duplicates("cota_cm").sort_values("cota_cm")
+    arq_sgb = P / "cotas-inundacao_sgb_atual_cota-tempo-retorno.csv"
+    sgb = pd.read_csv(arq_sgb).sort_values("cota_cm")
     fig, ax = E.nova_figura(9)
     ax.scatter(s.tr, s.maxima_cm, s=11, color=C["primaria"], marker="o", zorder=3,
                label=f"máxima anual observada ({int(r.ano.min())}–{int(r.ano.max())}, {n} anos completos)")
@@ -249,7 +247,7 @@ def fig_3_3(saida):
     ax.grid(axis="x", visible=True, which="major")
     ax.legend(loc="upper left")
     E.rodape(fig, "Fonte: ANA, estação 77150000 (máximas anuais; tempo de retorno empírico de Weibull); SGB (2023), cotas por tempo de retorno.")
-    return fig, {"produto": [P / "rio_regua_1940-2026_anual.csv", R / "vetor" / "cotas-inundacao_sgb_atual_vetorial.gpkg"],
+    return fig, {"produto": [P / "rio_regua_1940-2026_anual.csv", arq_sgb],
                  "fonte": "ANA, HidroWeb, estação fluviométrica 77150000; SGB (2023), manchas de inundação de Uruguaiana (cotas e tempos de retorno)",
                  "ativos": "IN04 (livre); IN01 (livre, só os atributos cota e TR)"}
 
@@ -308,12 +306,13 @@ def fig_4_3(saida):
 
 # ---------------------------------------------------------------- capítulo 6
 def fig_6_1(saida):
-    p = pd.read_csv(R / "pib-municipal_ibge-sidra-tabela5938_2002-2023_municipal.csv")
-    vs = {"VAB serviços — % do VAB total do município": ("serviços (exceto adm. pública)", C["primaria"], "o", "-"),
-          "VAB administração pública — % do VAB total do município": ("administração pública", C["tinta"], "s", "--"),
-          "VAB agropecuária — % do VAB total do município": ("agropecuária", C["laranja"], "^", "-"),
-          "VAB indústria — % do VAB total do município": ("indústria", C["amarelo"], "D", ":")}
-    w = p[p.variavel.isin(vs)].pivot_table(index="ano", columns="variavel", values="valor").dropna(how="all")
+    arq = P / "economia-vab-por-atividade_ibge-sidra5938_2002-2023_anual.csv"
+    w = pd.read_csv(arq).set_index("ano")
+    vs = {"vab_servicos_pct": ("serviços (exceto adm. pública)", C["primaria"], "o", "-"),
+          "vab_administracao_publica_pct": ("administração pública", C["tinta"], "s", "--"),
+          "vab_agropecuaria_pct": ("agropecuária", C["laranja"], "^", "-"),
+          "vab_industria_pct": ("indústria", C["amarelo"], "D", ":")}
+    w = w[list(vs)].dropna(how="all")
     fig, ax = E.nova_figura(9)
     fins = []
     for v, (nome, cor, mk, ls) in vs.items():
@@ -328,54 +327,64 @@ def fig_6_1(saida):
     ax.set_xticks(range(2002, ult + 1, 3))
     ax.set_ylim(0, None)
     ax.set_ylabel("Participação no valor adicionado bruto (%)")
-    E.rodape(fig, f"Fonte: IBGE, PIB dos Municípios (SIDRA, tabela 5938). VAB por atividade publicado de {w.index.min()} a {w.dropna().index.max()}.")
-    return fig, {"produto": [R / "pib-municipal_ibge-sidra-tabela5938_2002-2023_municipal.csv"],
-                 "fonte": "IBGE, Produto Interno Bruto dos Municípios, SIDRA tabela 5938",
+    E.rodape(fig, f"Fonte: IBGE, PIB dos Municípios (SIDRA, tabela 5938). VAB por atividade publicado de {w.index.min()} a {ult}.")
+    return fig, {"produto": [arq], "fonte": "IBGE, Produto Interno Bruto dos Municípios, SIDRA tabela 5938",
                  "ativos": "EV01 (livre)"}
 
 
 def fig_6_2(saida):
-    p = pd.read_csv(R / "producao-agricola_ibge-sidra-tabela5457_1974-2025_municipal.csv")
-    a = p[p.categoria == "Arroz (em casca)"].pivot_table(index="periodo", columns="variavel_nome", values="valor")
-    preco = a["Valor da produção"] / a["Quantidade produzida"]  # mil R$ / t = R$/kg (anos em real)
-    salto = 100 * (preco[2021] / preco[2020] - 1)
-    fig, (a1, a2) = E.nova_figura(10, 2, 1, sharex=True)
-    a1.bar(a.index, a["Área colhida"] / 1000, width=0.7, color=C["primaria"], zorder=2)
+    arq = P / "arroz-producao_ibge-pam5457_1974-2025_anual.csv"
+    a = pd.read_csv(arq).set_index("ano")
+    col_real = [c for c in a.columns if c.startswith("valor_por_t_reais_de_")][0]
+    base = col_real.rsplit("_", 1)[1]
+    nom, real = a["valor_por_t_reais_nominal"].dropna(), a[col_real].dropna()
+    salto = 100 * (nom[2021] / nom[2020] - 1)
+    ano_max_nom, ano_max_real = int(nom.idxmax()), int(real.idxmax())
+    fig, axs = E.nova_figura(10, mosaico=[["area", "valor"], ["prod", "valor"]], width_ratios=[1.15, 1])
+    a1, a2, a3 = axs["area"], axs["prod"], axs["valor"]
+    a1.bar(a.index, a["area_colhida_ha"] / 1000, width=0.7, color=C["primaria"], zorder=2)
     a1.set_ylabel("Área colhida\n(mil ha)")
-    a2.plot(a.index, a["Quantidade produzida"] / 1000, color=C["tinta"], marker="o", markersize=2.2)
-    a2.set_ylabel("Produção\n(mil t)")
+    a2.plot(a.index, a["producao_t"] / 1000, color=C["tinta"], marker="o", markersize=1.8)
+    a2.set_ylabel("Produção (mil t)")
+    a1.sharex(a2)
+    a1.tick_params(labelbottom=False)
+    a2.set_xticks(range(1975, 2030, 10))
     for ax in (a1, a2):
-        ax.axvline(2021, color=C["laranja"], ls="--", lw=0.8, zorder=1)
         ax.set_ylim(0, None)
-    a1.annotate(f"2021: preço do arroz dispara — valor da produção\npor tonelada {E.num(salto, 0)} % acima de 2020",
-                (2021, a1.get_ylim()[1] * 0.97), xytext=(-5, 0), textcoords="offset points", ha="right", va="top",
-                fontsize=E.TAM_TEXTO - 1, color=C["laranja"])
-    a2.set_xticks(range(1975, 2030, 5))
-    E.rodape(fig, "Fonte: IBGE, Produção Agrícola Municipal (SIDRA, tabela 5457), arroz em casca, 1974–2025.")
-    return fig, {"produto": [R / "producao-agricola_ibge-sidra-tabela5457_1974-2025_municipal.csv"],
-                 "fonte": "IBGE, Produção Agrícola Municipal (PAM), SIDRA tabela 5457",
-                 "ativos": "EV02 (livre)"}
-
-
-CNAE = {"A": "Agropecuária", "B": "Indústrias extrativas", "C": "Indústria de transformação", "D": "Eletricidade e gás",
-        "E": "Água, esgoto e resíduos", "F": "Construção", "G": "Comércio", "H": "Transporte e armazenagem",
-        "I": "Alojamento e alimentação", "J": "Informação e comunicação", "K": "Finanças e seguros",
-        "L": "Atividades imobiliárias", "M": "Atividades profissionais e técnicas", "N": "Serviços administrativos",
-        "O": "Administração pública", "P": "Educação", "Q": "Saúde e serviços sociais", "R": "Artes e recreação",
-        "S": "Outros serviços", "T": "Serviços domésticos", "U": "Organismos internacionais"}
+        ax.axvline(2021, color=C["laranja"], ls="--", lw=0.7, zorder=1)
+    a3.plot(nom.index, nom.values, color=C["laranja"], marker="o", markersize=2.2, ls="-", label="nominal (R$ do ano)")
+    a3.plot(real.index, real.values, color=C["primaria"], marker="s", markersize=2.2, ls="--",
+            label=f"deflacionado pelo IPCA (R$ de {base})")
+    a3.axvline(2021, color=C["laranja"], ls="--", lw=0.7, zorder=1)
+    a3.set_ylabel("Valor da produção por tonelada (R$)")
+    a3.yaxis.set_major_formatter(FuncFormatter(E.milhar))
+    a3.set_ylim(0, max(nom.max(), real.max()) * 1.32)
+    a3.set_xticks(range(1995, 2030, 10))
+    a3.legend(loc="upper left", fontsize=E.TAM_TEXTO - 1.5)
+    a3.annotate(f"2021: +{E.num(salto, 0)} % sobre 2020\nmaior nominal: {ano_max_nom}\n"
+                f"maior deflacionado: {ano_max_real}", (2021, a3.get_ylim()[1] * 0.70), xytext=(-4, 0),
+                textcoords="offset points", ha="right", va="top", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
+    E.rodape(fig, "Fonte: IBGE, PAM (SIDRA 5457), arroz em casca; valor por tonelada desde 1995 (real), "
+                  "deflacionado pela média anual do IPCA (SIDRA 1737).")
+    return fig, {"produto": [arq], "fonte": "IBGE, Produção Agrícola Municipal (SIDRA 5457); IBGE, IPCA (SIDRA 1737)",
+                 "ativos": "EV02 (livre); EV10 (livre)",
+                 "nota": f"2021 +{salto:.1f}% sobre 2020; maior nominal {ano_max_nom} (R$ {nom.max():.0f}/t); "
+                         f"maior deflacionado {ano_max_real} (R$ {real.max():.0f}/t de {base}); "
+                         f"2021 deflacionado R$ {real[2021]:.0f}/t"}
 
 
 def fig_6_3(saida):
-    r = pd.read_csv(R / "rais-vinculos_mte_2025_municipal.csv").sort_values("vinculos_ativos", ascending=False)
+    arq = P / "emprego-vinculos-por-secao_mte-rais_2025_municipal.csv"
+    r = pd.read_csv(arq).sort_values("vinculos_ativos", ascending=False)
     top = r.head(10).copy()
     resto = r.iloc[10:]["vinculos_ativos"].sum()
     total = r["vinculos_ativos"].sum()
-    top["nome"] = top.secao_cnae.map(lambda s: f"{CNAE.get(s, s)} ({s})")
+    top["nome"] = top.secao_nome + " (" + top.secao_cnae + ")"
     top = top.iloc[::-1]
     fig, ax = E.nova_figura(9)
     ax.barh(top.nome, top.vinculos_ativos, color=C["primaria"], height=0.65, zorder=2)
-    for yy, v in zip(top.nome, top.vinculos_ativos):
-        ax.annotate(f"{E.milhar(v)} · {E.num(100 * v / total, 1)} %", (v, yy), xytext=(3, 0), textcoords="offset points",
+    for yy, v, pc in zip(top.nome, top.vinculos_ativos, top.pct_do_total):
+        ax.annotate(f"{E.milhar(v)} · {E.num(pc, 1)} %", (v, yy), xytext=(3, 0), textcoords="offset points",
                     va="center", fontsize=E.TAM_TEXTO - 1, color=C["tinta"])
     ax.grid(axis="y", visible=False)
     ax.grid(axis="x", visible=True)
@@ -384,30 +393,50 @@ def fig_6_3(saida):
     ax.set_xlim(0, top.vinculos_ativos.max() * 1.3)
     E.rodape(fig, f"Fonte: MTE, RAIS 2025 (estabelecimentos), seções da CNAE 2.0. Total: {E.milhar(total)} vínculos; "
                   f"demais seções: {E.milhar(resto)}.")
-    return fig, {"produto": [R / "rais-vinculos_mte_2025_municipal.csv"],
-                 "fonte": "Ministério do Trabalho e Emprego, RAIS 2025",
-                 "ativos": "EV03 (livre)"}
+    return fig, {"produto": [arq], "fonte": "Ministério do Trabalho e Emprego, RAIS 2025", "ativos": "EV03 (livre)"}
 
 
 def fig_6_4(saida):
-    c = pd.read_csv(R / "cadunico_mds-ri_2012-2026_municipal.csv")
-    fig, ax = E.nova_figura(9)
-    completo = c.mes == 12
-    ax.bar(c.ano[completo], c.familias_cadastradas[completo], width=0.65, color=C["primaria"], zorder=2, label="dezembro")
-    ax.bar(c.ano[~completo], c.familias_cadastradas[~completo], width=0.65, facecolor="white", edgecolor=C["primaria"],
-           hatch="////", lw=0.6, zorder=2, label="2026: último mês disponível (julho)")
+    arq = P / "cadunico-familias_mds-ri_2012-2026_anual.csv"
+    arq_r = P / "rendimento-domiciliar-per-capita_ibge-censo_2022_municipio-uf-brasil.csv"
+    c = pd.read_csv(arq)
+    rd = pd.read_csv(arq_r, dtype={"codigo": str})
+    fig, axs = E.nova_figura(9, mosaico=[["fam", "renda"]], width_ratios=[2.1, 1])
+    ax, ar = axs["fam"], axs["renda"]
+    parcial = c["parcial"].astype(str).str.lower() == "true"
+    ult = c[parcial]
+    ax.bar(c.ano[~parcial], c.familias_cadastradas[~parcial], width=0.65, color=C["primaria"], zorder=2, label="dezembro")
+    ax.bar(c.ano[parcial], c.familias_cadastradas[parcial], width=0.65, facecolor="white", edgecolor=C["primaria"],
+           hatch="////", lw=0.6, zorder=2,
+           label=f"{int(ult.ano.iloc[0])}: último mês disponível ({MESES[int(ult.mes.iloc[0]) - 1]})" if len(ult) else None)
     for xx, v in zip(c.ano, c.familias_cadastradas):
-        ax.annotate(E.num(v / 1000) + " mil", (xx, v), xytext=(0, 3), textcoords="offset points",
-                    ha="center", fontsize=E.TAM_TEXTO - 2, color=C["tinta2"])
+        ax.annotate(E.num(v / 1000), (xx, v), xytext=(0, 2), textcoords="offset points",
+                    ha="center", fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"])
     ax.set_ylabel("Famílias no Cadastro Único")
     ax.yaxis.set_major_formatter(FuncFormatter(E.milhar))
     ax.set_xticks(range(2012, 2027, 2))
-    ax.legend(loc="upper left")
-    ax.set_ylim(0, c.familias_cadastradas.max() * 1.22)
-    E.rodape(fig, "Fonte: MDS, Relatório de Informações (RI v3), famílias cadastradas no CadÚnico, 2012–2026.")
-    return fig, {"produto": [R / "cadunico_mds-ri_2012-2026_municipal.csv"],
-                 "fonte": "Ministério do Desenvolvimento e Assistência Social, Relatório de Informações (RI v3)",
-                 "ativos": "EV05 (livre)"}
+    ax.tick_params(axis="x", labelsize=E.TAM_TEXTO - 1.5)
+    ax.legend(loc="upper left", fontsize=E.TAM_TEXTO - 1.5)
+    ax.set_ylim(0, c.familias_cadastradas.max() * 1.25)
+    # rendimento: município destacado, RS e Brasil como referência
+    ordem = rd.sort_values("nivel", key=lambda s: s.map({"Município": 0, "Unidade da Federação": 1, "Brasil": 2}))
+    nomes = ordem.nome.str.replace(" (RS)", "", regex=False).tolist()
+    cores = [C["primaria"] if n == "Município" else C["contexto"] for n in ordem.nivel]
+    y = np.arange(len(ordem))[::-1]
+    ar.barh(y, ordem.rendimento_domiciliar_per_capita_reais, color=cores, height=0.6, zorder=2)
+    for yy, v in zip(y, ordem.rendimento_domiciliar_per_capita_reais):
+        ar.annotate(f"R$ {E.milhar(round(v))}", (v, yy), xytext=(3, 0), textcoords="offset points", va="center",
+                    fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
+    ar.set_yticks(y, nomes, fontsize=E.TAM_TEXTO - 1)
+    ar.set_xlim(0, ordem.rendimento_domiciliar_per_capita_reais.max() * 1.55)
+    ar.xaxis.set_major_formatter(FuncFormatter(E.milhar))
+    ar.set_xlabel("Rendimento domiciliar per capita,\nCenso 2022 (R$ por mês)", fontsize=E.TAM_TEXTO - 1)
+    ar.grid(axis="y", visible=False)
+    ar.grid(axis="x", visible=True)
+    E.rodape(fig, "Fonte: MDS, RI v3 (famílias no CadÚnico; rótulos em mil); IBGE, Censo 2022 (SIDRA 10295, rendimento médio domiciliar per capita).")
+    return fig, {"produto": [arq, arq_r],
+                 "fonte": "MDS, Relatório de Informações (RI v3); IBGE, Censo Demográfico 2022, SIDRA tabela 10295",
+                 "ativos": "EV05 (livre); PD15 (livre)"}
 
 
 # ---------------------------------------------------------------- capítulo 7
@@ -416,10 +445,11 @@ def painel(nome: str) -> pd.DataFrame:
 
 
 def fig_7_2(saida):
-    o = pd.read_csv(R / "obitos_sim-datasus_2010-2025_municipal.csv")
+    arq_o = P / "obitos_sim-datasus_2010-2025_anual.csv"
+    arq_h = P / "internacoes_sih-datasus_2010-2025_anual.csv"
+    o = pd.read_csv(arq_o)
     o["preliminar"] = o["preliminar"].astype(str).str.lower() == "true"
-    h = pd.read_csv(R / "internacoes-respiratorias_sih-datasus_2010-2026_municipal.csv")
-    h = h[h.ano <= 2025].groupby("ano")["internacoes_total"].sum()
+    h = pd.read_csv(arq_h).set_index("ano")["internacoes_total"]
     ref = painel("saude_sih_serie_anual").set_index("ano")["internacoes_total"]
     if not (ref.reindex(h.index) == h).all():
         raise Pendente("soma anual do SIH difere do painel saude_sih_serie_anual")
@@ -437,14 +467,14 @@ def fig_7_2(saida):
         ax.yaxis.set_major_formatter(FuncFormatter(E.milhar))
     a2.set_xticks(range(2010, 2026, 2))
     E.rodape(fig, "Fonte: DATASUS — SIM (óbitos, 2025 preliminar) e SIH/SUS (internações), por município de residência, 2010–2025.")
-    return fig, {"produto": [R / "obitos_sim-datasus_2010-2025_municipal.csv", R / "internacoes-respiratorias_sih-datasus_2010-2026_municipal.csv"],
+    return fig, {"produto": [arq_o, arq_h],
                  "fonte": "Ministério da Saúde, DATASUS: Sistema de Informações sobre Mortalidade (SIM) e Sistema de Informações Hospitalares (SIH/SUS)",
                  "ativos": "SA03 (livre); SA05 (livre)"}
 
 
 def fig_7_3(saida):
-    s = pd.read_csv(R / "arboviroses_sinan-datasus_2010-2025_municipal.csv")
-    w = s.groupby(["ano", "agravo"])["notificacoes"].sum(min_count=1).unstack()
+    arq = P / "arboviroses_sinan-datasus_2010-2025_anual.csv"
+    w = pd.read_csv(arq).set_index("ano")
     ref = painel("saude_sinan_serie_anual").set_index("ano")
     for ag in w.columns:
         a, b = w[ag].dropna(), ref[ag].reindex(w.index).dropna()
@@ -473,7 +503,7 @@ def fig_7_3(saida):
     ax.set_ylim(0, ymax * 1.05)
     ax.yaxis.set_major_formatter(FuncFormatter(E.milhar))
     E.rodape(fig, "Fonte: DATASUS — SINAN, todas as notificações (suspeitos, descartados e confirmados), residentes, 2010–2025.")
-    return fig, {"produto": [R / "arboviroses_sinan-datasus_2010-2025_municipal.csv"],
+    return fig, {"produto": [arq],
                  "fonte": "Ministério da Saúde, DATASUS: Sistema de Informação de Agravos de Notificação (SINAN)",
                  "ativos": "SA04 (livre)"}
 
@@ -505,15 +535,15 @@ def fig_7_4(saida):
     E.rodape(fig, "Fonte: Ministério da Saúde, SISAGUA (vigilância); mínimo da Diretriz Nacional do Plano de Amostragem. 2026 parcial, fora.")
     return fig, {"produto": [P / "agua-vigilancia_sisagua_2014-2026_anual.csv"],
                  "fonte": "Ministério da Saúde, SISAGUA — controle da vigilância; Diretriz Nacional do Plano de Amostragem da Vigilância da Qualidade da Água",
-                 "ativos": "sem registro (SISAGUA)"}
+                 "ativos": "SA17 (livre)"}
 
 
 # ---------------------------------------------------------------- capítulo 8
 def fig_8_1(saida):
-    a = pd.read_csv(R / "cobertura-movel_anatel_2021-2026-06_setor-censitario.csv", dtype={"codigo_setor": str})
-    a = a[(a.operadora == "Todas") & (a.ano_censo == 2022)]
-    tri = a.loc[pd.to_datetime(a.periodo, format="%m-%Y").idxmax(), "periodo"]
-    v = a[a.periodo == tri]["cobertura_todas_tecnologias_pct"].dropna().sort_values().reset_index(drop=True)
+    arq = sorted(P.glob("cobertura-movel_anatel_*_setor-2022.csv"))[-1]
+    a = pd.read_csv(arq, dtype={"codigo_setor": str})
+    tri = a["periodo"].iloc[0]
+    v = a["cobertura_todas_tecnologias_pct"].dropna().sort_values().reset_index(drop=True)
     baixo = v < 50
     fig, ax = E.nova_figura(9)
     x = np.arange(1, len(v) + 1)
@@ -530,16 +560,38 @@ def fig_8_1(saida):
     ax.legend(loc="lower right")
     ano = tri.split("-")
     E.rodape(fig, f"Fonte: ANATEL, cobertura móvel por setor censitário, {ano[0]}/{ano[1]}, todas as operadoras e tecnologias; setores do Censo 2022.")
-    return fig, {"produto": [R / "cobertura-movel_anatel_2021-2026-06_setor-censitario.csv"],
+    return fig, {"produto": [arq],
                  "fonte": f"ANATEL, Cobertura móvel por setor censitário ({ano[0]}/{ano[1]})",
                  "ativos": "IF02 (livre)"}
 
 
 def fig_8_2(saida):
-    j = json.loads((PN / "energia_aneel_serie_anual.json").read_text(encoding="utf-8"))
-    raise Pendente("não há série anual municipal de DEC/FEC em data/processed; o painel energia_aneel_serie_anual "
-                   "declara 'valor transcrito do painel anterior; fonte de origem ainda não regerada por script' "
-                   f"(avisos: {len(j.get('avisos', []))}), e montar a agregação dos conjuntos aqui seria improvisar")
+    arq = P / "energia-continuidade_aneel_2000-2026_anual.csv"
+    e = pd.read_csv(arq)
+    e["parcial"] = e["parcial"].astype(str).str.lower() == "true"
+    fig, (a1, a2) = E.nova_figura(10, 2, 1, sharex=True)
+    for ax, col, rot in [(a1, "dec_horas", "DEC: horas sem energia\npor consumidor no ano"),
+                         (a2, "fec_interrupcoes", "FEC: interrupções\npor consumidor no ano")]:
+        ok, pa = e[~e.parcial], e[e.parcial]
+        ax.bar(ok.ano, ok[col], width=0.7, color=C["primaria"], zorder=2)
+        if len(pa):
+            ax.bar(pa.ano, pa[col], width=0.7, facecolor="white", edgecolor=C["primaria"], hatch="////", lw=0.6, zorder=2)
+        ax.set_ylabel(rot)
+        ax.set_ylim(0, e[col].max() * 1.22)
+        for x0 in (2010.5, 2018.5):
+            ax.axvline(x0, color=C["tinta2"], ls="--", lw=0.6, zorder=1)
+    for x0, txt in ((2010.5, "conjuntos\nreorganizados"), (2018.5, "conjuntos\nreorganizados")):
+        a1.annotate(txt, (x0, a1.get_ylim()[1]), xytext=(3, -2), textcoords="offset points", va="top",
+                    fontsize=E.TAM_TEXTO - 2, color=C["tinta2"])
+    pa = e[e.parcial]
+    if len(pa):
+        a2.annotate(f"{int(pa.ano.iloc[0])}: {int(pa.meses.iloc[0])} meses", (pa.ano.iloc[0], pa.fec_interrupcoes.iloc[0]),
+                    xytext=(0, 3), textcoords="offset points", ha="center", fontsize=E.TAM_TEXTO - 2, color=C["tinta2"])
+    a2.set_xticks(range(2000, 2027, 2))
+    a2.tick_params(axis="x", labelsize=E.TAM_TEXTO - 1.5)
+    E.rodape(fig, "Fonte: ANEEL, Indicadores Coletivos de Continuidade; média dos conjuntos do município ponderada por unidades consumidoras.")
+    return fig, {"produto": [arq], "fonte": "ANEEL, Dados Abertos — Indicadores Coletivos de Continuidade (DEC e FEC)",
+                 "ativos": "IF01 (livre)"}
 
 
 def fig_8_3(saida):
@@ -613,7 +665,7 @@ def fig_10_1(saida):
     E.rodape(fig, f"Fonte: SPI-12 calculado sobre {FONTE_DWGD}, 1961–2025 (referência 1991–2020).")
     return fig, {"produto": [P / "spi_br-dwgd-merge_1961-2026_mensal.csv"],
                  "fonte": "Índice de Precipitação Padronizado (McKee et al., 1993) sobre Xavier et al. (2022), BR-DWGD v3.2.4",
-                 "ativos": "sem registro (BR-DWGD/SPI)"}
+                 "ativos": "CA21 (livre); CA19 (livre)"}
 
 
 def fig_10_2(saida):
@@ -639,7 +691,7 @@ def fig_10_2(saida):
     E.rodape(fig, f"Fonte: SPI sobre {FONTE_DWGD}; decretos de situação de emergência por estiagem: MIDR, S2ID.")
     return fig, {"produto": [P / "spi_br-dwgd-merge_1961-2026_mensal.csv", P / "spi_br-dwgd-merge_cruzamento-s2id-estiagem.csv"],
                  "fonte": "SPI sobre Xavier et al. (2022), BR-DWGD v3.2.4; Ministério da Integração e do Desenvolvimento Regional, S2ID",
-                 "ativos": "RD01 (livre); SPI sem registro"}
+                 "ativos": "RD01 (livre); CA21 (livre)"}
 
 
 def extremos() -> pd.DataFrame:
@@ -659,7 +711,7 @@ def fig_10_3(saida):
     eixo_anos(ax)
     E.rodape(fig, f"Fonte: {FONTE_DWGD}. Dia seco: chuva < 1 mm; sequência cortada na virada do ano.")
     return fig, {"produto": [P / "clima_br-dwgd-extremos_1961-2025_anual.csv"],
-                 "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4 (índice CDD)", "ativos": "sem registro (BR-DWGD)"}
+                 "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4 (índice CDD)", "ativos": "CA19 (livre)"}
 
 
 # ---------------------------------------------------------------- capítulo 11
@@ -676,12 +728,12 @@ def fig_11_1(saida):
     eixo_anos(ax)
     E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–2025.")
     return fig, {"produto": [P / "clima_br-dwgd-extremos_1961-2025_anual.csv", P / "clima_br-dwgd-estacoes-entrada-tmax_proximas.csv"],
-                 "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4", "ativos": "sem registro (BR-DWGD)"}
+                 "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4", "ativos": "CA19 (livre)"}
 
 
 def fig_11_3(saida):
-    f = pd.read_csv(R / "focos-queimada_inpe_2010-2025_pontual.csv", usecols=["ano"])
-    y = f.groupby("ano").size()
+    arq = P / "focos-queimada_inpe_2010-2025_anual.csv"
+    y = pd.read_csv(arq).set_index("ano")["focos"]
     ref = painel("queimadas_inpe_serie_anual").set_index("ano")["focos"]
     if not ref.reindex(y.index).equals(y.astype(ref.dtype)):
         raise Pendente("contagem anual de focos difere do painel queimadas_inpe_serie_anual")
@@ -695,7 +747,7 @@ def fig_11_3(saida):
     ax.tick_params(axis="x", labelsize=E.TAM_TEXTO - 2)
     ax.set_ylim(0, y.max() * 1.12)
     E.rodape(fig, "Fonte: INPE, BDQueimadas, focos de todos os satélites dentro do limite municipal, 2010–2025.")
-    return fig, {"produto": [R / "focos-queimada_inpe_2010-2025_pontual.csv"],
+    return fig, {"produto": [arq],
                  "fonte": "INPE, Programa Queimadas, BDQueimadas", "ativos": "CA06 (livre); só a contagem anual, sem pontos"}
 
 
@@ -724,7 +776,7 @@ def fig_12_1(saida):
     E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–2025; Mann-Kendall com correção de empates e declividade de Sen.")
     return fig, {"produto": [P / "clima_br-dwgd-extremos_1961-2025_anual.csv"],
                  "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4; teste de Mann-Kendall e estimador de Sen (1968)",
-                 "ativos": "sem registro (BR-DWGD)", "nota": f"Sen {E.num(10 * b)} dias/década, IC {E.num(10 * blo)} a {E.num(10 * bhi)}, p={p:.3f}"}
+                 "ativos": "CA19 (livre)", "nota": f"Sen {E.num(10 * b)} dias/década, IC {E.num(10 * blo)} a {E.num(10 * bhi)}, p={p:.3f}"}
 
 
 def fig_12_3(saida):
@@ -785,18 +837,23 @@ def fig_12_3(saida):
     E.rodape(fig, "Fonte: MCTI, AdaptaBrasil (nível 2 de cada setor estratégico; projeção no ano mais distante disponível).")
     return fig, {"produto": [P / "risco-climatico_adaptabrasil_atual_municipal.csv"],
                  "fonte": "MCTI, AdaptaBrasil — Sistema de Informações e Análises sobre Impactos das Mudanças Climáticas",
-                 "ativos": "sem registro (AdaptaBrasil)"}
+                 "ativos": "RD08 (livre)"}
 
 
 # ---------------------------------------------------------------- execução
 FIGURAS = [
+    ("fig_1-2_relevo-hipsometria", "1", "1.2", M.fig_1_2),
+    ("fig_1-3_pedologia", "1", "1.3", M.fig_1_3),
+    ("fig_1-4_hidrografia-pocos", "1", "1.4", M.fig_1_4),
     ("fig_2-1_chuva-climatologia-mensal", "2", "2.1", fig_2_1),
     ("fig_2-2_chuva-anual-normais", "2", "2.2", fig_2_2),
     ("fig_2-3_temperatura-mensal", "2", "2.3", fig_2_3),
     ("fig_2-4_estacoes-de-entrada", "2", "2.4", fig_2_4),
     ("fig_3-3_cota-tempo-de-retorno", "3", "3.3", fig_3_3),
+    ("fig_3-4_esquema-zero-da-regua", "3", "3.4", M.fig_3_4),
     ("fig_4-2_uso-solo-area-por-classe", "4", "4.2", fig_4_2),
     ("fig_4-3_area-urbanizada", "4", "4.3", fig_4_3),
+    ("fig_4-4_areas-de-risco-inundacao", "4", "4.4", M.fig_4_4),
     ("fig_6-1_pib-por-setor", "6", "6.1", fig_6_1),
     ("fig_6-2_arroz-area-producao", "6", "6.2", fig_6_2),
     ("fig_6-3_emprego-por-setor", "6", "6.3", fig_6_3),
@@ -807,6 +864,7 @@ FIGURAS = [
     ("fig_8-1_cobertura-movel-setores", "8", "8.1", fig_8_1),
     ("fig_8-2_interrupcoes-energia", "8", "8.2", fig_8_2),
     ("fig_8-3_saneamento-snis-sinisa", "8", "8.3", fig_8_3),
+    ("fig_8-4_malha-viaria-equipamentos", "8", "8.4", M.fig_8_4),
     ("fig_10-1_spi12", "10", "10.1", fig_10_1),
     ("fig_10-2_spi-decretos-estiagem", "10", "10.2", fig_10_2),
     ("fig_10-3_dias-secos-consecutivos", "10", "10.3", fig_10_3),
@@ -837,12 +895,25 @@ def main() -> None:
         except Pendente as p:
             pendentes.append({"item": item, "nome": nome, "motivo": str(p)})
             logger.warning("pendente %s: %s", nome, p)
-    if not a.so:
-        with open(a.saida / "figuras_geradas.csv", "w", newline="", encoding="utf-8-sig") as f:
-            w = csv.DictWriter(f, fieldnames=list(linhas[0]), delimiter=";")
+    # CSV de controle: com --so, atualiza só as linhas das figuras geradas agora e mantém as demais
+    arq_csv, arq_pend = a.saida / "figuras_geradas.csv", a.saida / "figuras_pendentes.json"
+    antigas, pend_antigas = [], []
+    if a.so and arq_csv.exists():
+        with open(arq_csv, encoding="utf-8-sig", newline="") as f:
+            antigas = list(csv.DictReader(f, delimiter=";"))
+        if arq_pend.exists():
+            pend_antigas = json.loads(arq_pend.read_text(encoding="utf-8"))
+    feitos = {l["arquivo"] for l in linhas} | {f"{p['nome']}.png; {p['nome']}.pdf" for p in pendentes}
+    ordem = {f"{n}.png; {n}.pdf": i for i, (n, *_r) in enumerate(FIGURAS)}
+    todas = sorted([l for l in antigas if l["arquivo"] not in feitos] + linhas, key=lambda l: ordem.get(l["arquivo"], 999))
+    if todas:
+        with open(arq_csv, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.DictWriter(f, fieldnames=list(todas[0]), delimiter=";")
             w.writeheader()
-            w.writerows(linhas)
-        (a.saida / "figuras_pendentes.json").write_text(json.dumps(pendentes, ensure_ascii=False, indent=2), encoding="utf-8")
+            w.writerows(todas)
+    nomes_feitos = {l["arquivo"].split(".png")[0] for l in linhas}
+    pend = [p for p in pend_antigas if p["nome"] not in nomes_feitos and p["nome"] not in {q["nome"] for q in pendentes}] + pendentes
+    arq_pend.write_text(json.dumps(pend, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"geradas": len(linhas), "pendentes": pendentes}, ensure_ascii=False, indent=2))
 
 
