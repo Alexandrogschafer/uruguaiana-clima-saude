@@ -3,8 +3,8 @@
 Três áreas circulam no projeto para a mesma cota, e cada uma mede uma coisa:
   1. mancha completa       — cumulativa (união das cotas <= X), sem recorte: base das tabelas IN14/IN15;
   2. mancha no limite      — a mesma, recortada no limite municipal: o que as figuras e o QGIS desenham;
-  3. área do relatório     — a camada da própria cota, sem acumular e sem recorte: a coluna area_mancha_km2
-                             da tabela de endereços por cota e a "Área da mancha" do relatório de população.
+  3. área do relatório     — a camada da própria cota, sem acumular e sem recorte: a coluna area_camada_isolada_da_cota_km2
+                             da tabela de endereços por cota (até a A25: area_mancha_km2) e a "Área da mancha" do relatório de população.
 Grava CSV (longo, uma linha por cota e área, com a definição) + .md (largo, para a nota de método) + .json.
 O documento do SGB não publica área (só cota e tempo de retorno); todas as áreas são medidas nos vetores.
 
@@ -47,7 +47,7 @@ DEF = {
     "relatorio_populacao": ("área citada no relatório de população (camada da própria cota)",
                             "só a camada do SGB daquela cota, sem somar as cotas menores e sem recorte; a camada de uma cota não contém toda a de cota menor, "
                             "por isso fica abaixo da mancha completa a partir de 952 cm",
-                            "relatório técnico 3, p. 29 ('Área da mancha'); coluna area_mancha_km2 da tabela de endereços por cota (cujos endereços são cumulativos)"),
+                            "relatório técnico 3, p. 29 ('Área da mancha'); coluna area_camada_isolada_da_cota_km2 da tabela de endereços por cota (até a A25 chamada area_mancha_km2, ao lado de contagens cumulativas)"),
 }
 
 
@@ -74,8 +74,10 @@ def main() -> None:
         # conferências com o que já está publicado (falha se divergir)
         if abs(a["mancha_completa"] - float(in15.loc[v, "area_km2"])) > 1e-6:
             raise ValueError(f"{v} cm: mancha completa {a['mancha_completa']:.6f} ≠ IN15 {in15.loc[v, 'area_km2']:.6f}")
-        if abs(a["relatorio_populacao"] - float(tab_end.loc[v, "area_mancha_km2"])) > 0.005:
-            raise ValueError(f"{v} cm: camada da cota {a['relatorio_populacao']:.4f} ≠ tabela de endereços {tab_end.loc[v, 'area_mancha_km2']}")
+        if abs(a["relatorio_populacao"] - float(tab_end.loc[v, "area_camada_isolada_da_cota_km2"])) > 0.005:
+            raise ValueError(f"{v} cm: camada da cota {a['relatorio_populacao']:.4f} ≠ tabela de endereços {tab_end.loc[v, 'area_camada_isolada_da_cota_km2']}")
+        if abs(a["mancha_completa"] - float(tab_end.loc[v, "area_mancha_cumulativa_da_contagem_km2"])) > 0.005:
+            raise ValueError(f"{v} cm: mancha completa {a['mancha_completa']:.4f} ≠ tabela de endereços {tab_end.loc[v, 'area_mancha_cumulativa_da_contagem_km2']}")
         if round(a["relatorio_populacao"], 1) != IMPRESSO_NO_RELATORIO[v]:
             raise ValueError(f"{v} cm: {a['relatorio_populacao']:.2f} não arredonda para o impresso {IMPRESSO_NO_RELATORIO[v]}")
         for k, (nome, definicao, onde) in DEF.items():
@@ -113,9 +115,9 @@ def main() -> None:
             "colunas": {"cota_cm": "cota da régua (cm)", "tr_anos": "tempo de retorno, atributo do serviço do SGB", "area": "chave da definição", "nome": "nome da área",
                         "area_km2": "área medida, sem arredondar", "definicao": "o que a área mede", "onde_aparece": "onde esse número circula",
                         "valor_publicado_km2": "valor como está na tabela IN15 (completa) ou como impresso no relatório (uma casa); vazio na mancha no limite, que não é publicada em tabela"},
-            "conferencias": "mancha completa = area_km2 da IN15 (tolerância 1e-6 km²); camada da própria cota = area_mancha_km2 da tabela de endereços (±0,005) e arredonda para o valor impresso no relatório",
+            "conferencias": "mancha completa = area_km2 da IN15 (tolerância 1e-6 km²); camada da própria cota = area_camada_isolada_da_cota_km2 da tabela de endereços; mancha completa = area_mancha_cumulativa_da_contagem_km2 (±0,005) (±0,005) e arredonda para o valor impresso no relatório",
             "achados": ["o relatório de população diz que o SGB 'publica a área alagada'; o documento do SGB não publica área: o número foi medido pelo projeto na camada da própria cota",
-                        "na tabela de endereços por cota, area_mancha_km2 é da camada da própria cota, enquanto endereços e população são cumulativos (união das cotas <= X)",
+                        "na tabela de endereços por cota, a antiga area_mancha_km2 era da camada da própria cota, ao lado de endereços e população cumulativos; desde a A26 a tabela traz as duas áreas com nomes explícitos",
                         "parte fora do limite: outra margem do rio; 0,14 km² caem dentro do município pela malha municipal da UF (diferença de traçado entre malhas), nada em município vizinho (conferido na A25)"],
             "formatos": ["csv (longo, valores não arredondados)", "md (largo, para leitura, duas casas)"],
             "fora_do_git": "data/processed/ é ignorado"}

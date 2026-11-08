@@ -42,5 +42,17 @@
   "cotas": {
     "feicoes_originais": 21,
     "geometrias_invalidas_reparadas": 4
-  }
+  },
+  "colunas_de_area": {
+    "area_camada_isolada_da_cota_km2": "área só da camada do SGB daquela cota, sem somar as cotas menores e sem recorte (é a 'Área da mancha' do relatório técnico 3, p. 29)",
+    "area_mancha_cumulativa_da_contagem_km2": "área da união das manchas de cota <= X, sem recorte: a mancha onde os endereços e a população desta linha foram contados"
+  },
+  "correcoes": [
+    {
+      "data": "2026-11-08",
+      "rodada": "A26",
+      "mudanca": "area_mancha_km2 renomeada para area_camada_isolada_da_cota_km2 (mesmos valores) e acrescentada area_mancha_cumulativa_da_contagem_km2",
+      "motivo": "a área da linha era da camada isolada, enquanto endereços e população são cumulativos; a partir de 952 cm a área exibida era menor que a da mancha da contagem"
+    }
+  ]
 }

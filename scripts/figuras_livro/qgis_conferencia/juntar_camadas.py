@@ -1,6 +1,6 @@
 """Projeto do QGIS de conferência das figuras pendentes do livro (rodada A24), passo 1: junta as camadas.
 
-Lê, SOMENTE LEITURA, os arquivos dos ativos PD03, PD07, IN10, IN14, IN15, IN16, IN19, IN20 e IN23
+Lê, SOMENTE LEITURA, os arquivos dos ativos PD03, PD07, IN10, IN14, IN15, IN16, IN19, IN20, IN23, IN32 e IN33
 (config/paineis_ativos.csv) e as camadas de origem das tabelas, e grava UM .gpkg novo em EPSG:31981
 na pasta de destino (fora do git). Não toca em portal, painéis nem em projeto .qgz existente.
 
@@ -35,7 +35,8 @@ sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
 from recorte_municipio import carregar_area_estudo  # noqa: E402  referência única do recorte
 
 CRS = "EPSG:31981"  # SIRGAS 2000 / UTM 21S, padrão do projeto: área e sobreposição medidas em metros
-ATIVOS = ("PD03", "PD07", "IN10", "IN14", "IN15", "IN16", "IN19", "IN20", "IN23")  # IN19 desde a A25: pontos cinza da figura 9.2
+ATIVOS = ("PD03", "PD07", "IN10", "IN14", "IN15", "IN16", "IN19", "IN20", "IN23", "IN32", "IN33")
+# IN19 (A25), IN32 e IN33 (A26): os pontos cinza da figura 9.2 (radar e óptico 2017–2024 na área urbana; cenas novas 2016–2026)
 NOME_GPKG = "conferencia-livro_varias-fontes_2026-11-08_vetorial.gpkg"
 
 P = RAIZ / "data" / "processed"
@@ -58,10 +59,11 @@ def ler_ativos() -> dict[str, dict]:
         raise SystemExit(f"ativos ausentes em paineis_ativos.csv: {sorted(faltam)}")
     out = {}
     for i in ATIVOS:
-        arq = RAIZ / t.loc[i, "arquivo_origem"]
-        if not arq.exists():
-            raise FileNotFoundError(f"{i}: {arq}")
-        out[i] = {"nome": t.loc[i, "nome"], "arquivo": arq}
+        arqs = [RAIZ / a.strip() for a in t.loc[i, "arquivo_origem"].split(";") if a.strip()]  # ";" separa arquivos do mesmo ativo
+        for arq in arqs:
+            if not arq.exists():
+                raise FileNotFoundError(f"{i}: {arq}")
+        out[i] = {"nome": t.loc[i, "nome"], "arquivo": arqs[0], "arquivos": arqs}
     return out
 
 
@@ -138,6 +140,14 @@ def main() -> None:
         g = gpd.read_file(ativos["IN19"]["arquivo"], layer=cam).to_crs(CRS)
         g["area_km2_geometria_inteira"] = g.area / 1e6
         gravar(gpkg, f"in19_{cam}", g, reg)
+    # IN32 (óptico 2017–2024, área urbana) e IN33 (cenas novas 2016–2026, radar e óptico): as demais fontes dos pontos cinza
+    fontes_92 = [("in32", ativos["IN32"]["arquivo"])] + [
+        (f"in33_{'radar' if 'sentinel1' in a.name else 'optico'}", a) for a in ativos["IN33"]["arquivos"]]
+    for pref, arq in fontes_92:
+        for cam in ("agua_total", "agua_ligada_ao_rio", "inundacao_em_terra"):
+            g = gpd.read_file(arq, layer=cam).to_crs(CRS)
+            g["area_km2_geometria_inteira"] = g.area / 1e6
+            gravar(gpkg, f"{pref}_{cam}", g, reg)
 
     # ------------------------------------------------ 9.3 delimitações (IN14, IN15, IN16)
     cotas = gpd.read_file(ARQ["cotas"], layer="cotas_inundacao").to_crs(CRS)
@@ -212,9 +222,9 @@ def main() -> None:
     meta = {
         "produto": NOME_GPKG,
         "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "codigo_ibge": cod, "crs": CRS, "status": "apoio à conferência no QGIS (rodadas A24 e A25)",
+        "codigo_ibge": cod, "crs": CRS, "status": "apoio à conferência no QGIS (rodadas A24 a A26)",
         "script": str(Path(__file__).relative_to(RAIZ)),
-        "ativos": {k: {"nome": v["nome"], "arquivo": str(v["arquivo"].relative_to(RAIZ))} for k, v in ativos.items()},
+        "ativos": {k: {"nome": v["nome"], "arquivos": [str(a.relative_to(RAIZ)) for a in v["arquivos"]]} for k, v in ativos.items()},
         "camadas_de_origem": {k: str(v.relative_to(RAIZ)) for k, v in ARQ.items()},
         "transformacao": "reprojeção para EPSG:31981; manchas SGB cumulativas (união das cotas <= X) recortadas no limite; "
                          "setorização SGB e áreas de risco IBGE filtradas pelo código do município, buffer(0); FEPAM recortada "

@@ -94,6 +94,17 @@ ESCALA_POS = {"municipio": (0.05, 0.04), "urbano": (0.05, 0.04), "ribeirinha": (
 # cotas de referência dos hexágonos: 1205 cm (onde a exposição salta: ~10x a de 952 cm) e 1252 cm (maior mancha);
 # 833 e 952 cm atingem poucos endereços (4 e 85) e dariam mapas quase vazios
 COTAS_HEX = (1205, 1252)
+# rodada A26: a antiga coluna area_mancha_km2 (camada da própria cota) ficava ao lado de contagens cumulativas
+COLUNAS_DE_AREA = {
+    "area_camada_isolada_da_cota_km2": "área só da camada do SGB daquela cota, sem somar as cotas menores e sem recorte "
+                                       "(é a 'Área da mancha' do relatório técnico 3, p. 29)",
+    "area_mancha_cumulativa_da_contagem_km2": "área da união das manchas de cota <= X, sem recorte: a mancha onde os endereços "
+                                              "e a população desta linha foram contados"}
+CORRECOES_TABELA_POR_COTA = [{"data": "2026-11-08", "rodada": "A26",
+                              "mudanca": "area_mancha_km2 renomeada para area_camada_isolada_da_cota_km2 (mesmos valores) e "
+                                         "acrescentada area_mancha_cumulativa_da_contagem_km2",
+                              "motivo": "a área da linha era da camada isolada, enquanto endereços e população são cumulativos; "
+                                        "a partir de 952 cm a área exibida era menor que a da mancha da contagem"}]
 # rampa sequencial (escura = cota mais baixa = cheia mais frequente); legível para daltônicos (luminância ordenada)
 COR_PONTO = ["#2c115f", "#721f81", "#b73779", "#f1605d", "#feb078"]
 COR_MANCHA = ["#7b3f8f", "#b06aa8", "#dba3c4", "#f6d7e3", "#fbeef2"]
@@ -166,7 +177,9 @@ def carregar_cotas() -> tuple[gpd.GeoDataFrame, dict]:
     inval = int((~g.geometry.is_valid).sum())
     g["geometry"] = g.geometry.buffer(0)  # mesma correção do cálculo existente (self-intersection)
     d = g.dissolve(by="cota_cm", aggfunc={"tr_anos": "first"}).sort_index()
-    d["area_km2"] = d.geometry.area / 1e6
+    d["area_km2"] = d.geometry.area / 1e6  # camada da própria cota, isolada
+    # rodada A26: área da mancha cumulativa (união das cotas <= X), a mesma onde a contagem é feita
+    d["area_cumulativa_km2"] = [d.loc[d.index <= k].geometry.union_all().area / 1e6 for k in d.index]
     return d, {"feicoes_originais": len(g), "geometrias_invalidas_reparadas": inval}
 
 
@@ -235,7 +248,8 @@ def main() -> None:
     linhas = []
     for k in K:
         e = pts[pts[f"exp_cum_{k}"]]
-        linhas.append({"cota_cm": k, "tr_anos_atributo_sgb": float(cotas.loc[k, "tr_anos"]), "area_mancha_km2": round(cotas.loc[k, "area_km2"], 2),
+        linhas.append({"cota_cm": k, "tr_anos_atributo_sgb": float(cotas.loc[k, "tr_anos"]), "area_camada_isolada_da_cota_km2": round(cotas.loc[k, "area_km2"], 2),
+                       "area_mancha_cumulativa_da_contagem_km2": round(cotas.loc[k, "area_cumulativa_km2"], 2),
                        "enderecos": len(e), "enderecos_precisos_niv1_2": int(e.preciso.sum()), "enderecos_aproximados_niv3_5": int((~e.preciso).sum()),
                        "enderecos_em_coordenada_repetida": int((e.n_no_local > 1).sum()),
                        "locais_com_enderecos_empilhados": int(e[e.n_no_local > 1].local.nunique()),
@@ -263,7 +277,8 @@ def main() -> None:
          "colunas *_rodada03 = definição não cumulativa da rodada 03",
          definicao_exposicao="cumulativa (união das manchas de cota <= X), rodada 04",
          metodo_populacao="população do setor 2022 repartida igualmente entre os endereços do setor (ESTIMATIVA); sensibilidade: população da célula da grade 2022 repartida entre os endereços da célula",
-         fechamento_setor=fech_setor, fechamento_grade=fech_grade, enderecos_em_cota_menor_fora_da_maior=fora_maior, cotas=info_cotas)
+         fechamento_setor=fech_setor, fechamento_grade=fech_grade, enderecos_em_cota_menor_fora_da_maior=fora_maior, cotas=info_cotas,
+         colunas_de_area=COLUNAS_DE_AREA, correcoes=CORRECOES_TABELA_POR_COTA)
     print(t1.to_string(index=False)); print(json.dumps({"setor": fech_setor, "grade": fech_grade, "fora_maior": fora_maior}, ensure_ascii=False))
 
     # ---------------- B4: perfil e bairros

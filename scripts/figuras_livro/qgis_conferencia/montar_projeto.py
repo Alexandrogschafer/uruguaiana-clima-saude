@@ -166,36 +166,54 @@ for sg in g92.children():  # abre só na cena de maior nível (a do pico de outu
     if isinstance(sg, QgsLayerTreeGroup):
         sg.setItemVisibilityChecked(sg is ultima)
 
-# IN19 (A25): cenas boas de radar 2017–2024 na área urbana = os pontos cinza da figura 9.2. Uma camada filtrada na cena
-# de maior nível (troque a data no filtro para conferir outra) e a camada inteira, desligada, para a tabela de atributos.
-g19 = g92.addGroup("IN19 · cenas de radar 2017–2024 (pontos cinza da figura)")
-cam19 = vetor("in19_inundacao_em_terra", "x", g19, "x")  # só para achar a cena de maior nível
-d19, n19 = max(((f["data"], f["nivel_regua_cm"]) for f in cam19.getFeatures()), key=lambda t: t[1])
-p.removeMapLayer(cam19.id())
-f19 = f"\"data\" = '{d19}'"
-t19 = vetor("in19_inundacao_em_terra", f"IN19 · inundação em terra {d19} (régua {n19:.0f} cm)", g19,
-            "IN19 — água fora do leito ligada ao rio na cena de radar de maior nível de 2017–2024. Para outra cena, troque a data "
-            "no filtro (clique direito › Filtrar).", f19)
-preenchido(t19, "#ff7f00", "#ff7f00", "0.2", 150)
-l19 = vetor("in19_agua_ligada_ao_rio", f"IN19 · água ligada ao rio {d19}", g19, "IN19 — toda a água ligada ao leito principal.", f19)
-contorno(l19, "#00e5ff", "0.4")
-todas19 = vetor("in19_inundacao_em_terra", "IN19 · inundação em terra, todas as 49 cenas (tabela)", g19,
-                "IN19 — uma feição por cena de radar boa com inundação em terra (49 de 50). Use a tabela de atributos.", ligado=False)
-preenchido(todas19, "#ff7f00", "#ff7f00", "0.1", 40)
-tif19 = IMG / f"imagem-radar-vv-db_sentinel1-rtc_{d19}_10m.tif"
-if tif19.exists():
-    r = QgsRasterLayer(str(tif19), f"radar VV (dB) {d19}", "gdal")
-    assert r.isValid(), tif19
-    ren = QgsSingleBandGrayRenderer(r.dataProvider(), 1)
-    ce = QgsContrastEnhancement(r.dataProvider().dataType(1))
-    ce.setContrastEnhancementAlgorithm(QgsContrastEnhancement.StretchToMinimumMaximum)
-    ce.setMinimumValue(-25.0); ce.setMaximumValue(0.0)
-    ren.setContrastEnhancement(ce); r.setRenderer(ren)
-    p.addMapLayer(r, False); n = g19.addLayer(r); n.setItemVisibilityChecked(False)
-    nota(r, "Imagem de radar Sentinel-1 RTC, VV em dB (−25 a 0), da mesma cena. Já registrada no projeto v6. SOMENTE LEITURA.",
-         f"dados/imagens_sentinel/{tif19.name}")
-g19.setExpanded(False)
-g19.setItemVisibilityChecked(False)  # o tema 9.2 abre na cheia de outubro; ligue este subgrupo para comparar
+# Pontos cinza da figura 9.2 ("cenas boas já existentes"): IN19 (radar 2017–2024, A25), IN32 (óptico 2017–2024) e IN33
+# (cenas novas 2016–2026, radar e óptico), A26. Um subgrupo por ativo e sensor: a camada filtrada na cena de maior nível
+# (troque a data no filtro para conferir outra), a camada inteira desligada para a tabela e a imagem da mesma cena.
+def subgrupo_cenas(prefixo, ativo, sensor, titulo, descricao):
+    g = g92.addGroup(titulo)
+    tmp = vetor(f"{prefixo}_inundacao_em_terra", "x", g, "x")  # só para achar a cena de maior nível
+    cenas = [(f["data"], f["nivel_regua_cm"]) for f in tmp.getFeatures()]  # featureCount() dá -1 antes da leitura
+    n_cenas = len(cenas)
+    d, nivel = max(cenas, key=lambda t: t[1])
+    p.removeMapLayer(tmp.id())
+    filtro = f"\"data\" = '{d}'"
+    t = vetor(f"{prefixo}_inundacao_em_terra", f"{ativo} · inundação em terra {d} (régua {nivel:.0f} cm)", g,
+              f"{ativo} — {descricao}: água fora do leito ligada ao rio na cena de maior nível. Para outra cena, troque a data "
+              "no filtro (clique direito › Filtrar).", filtro)
+    preenchido(t, "#ff7f00", "#ff7f00", "0.2", 150)
+    l = vetor(f"{prefixo}_agua_ligada_ao_rio", f"{ativo} · água ligada ao rio {d}", g, f"{ativo} — toda a água ligada ao leito principal.", filtro)
+    contorno(l, "#00e5ff", "0.4")
+    todas = vetor(f"{prefixo}_inundacao_em_terra", f"{ativo} · inundação em terra, todas as {n_cenas} cenas (tabela)", g,
+                  f"{ativo} — uma feição por cena boa com inundação em terra. Use a tabela de atributos.", ligado=False)
+    preenchido(todas, "#ff7f00", "#ff7f00", "0.1", 40)
+    if sensor == "radar":
+        tif = IMG / f"imagem-radar-vv-db_sentinel1-rtc_{d}_10m.tif"
+        rot, txt = f"radar VV (dB) {d}", "Imagem de radar Sentinel-1 RTC, VV em dB (−25 a 0), da mesma cena."
+    else:
+        tif = IMG / f"imagem-cornatural-b04b03b02_sentinel2-l2a_{d}_10m.tif"
+        rot, txt = f"óptico cor natural {d}", "Imagem Sentinel-2 L2A em cor natural (B04-B03-B02), da mesma cena."
+    if tif.exists():
+        r = QgsRasterLayer(str(tif), rot, "gdal")
+        assert r.isValid(), tif
+        if sensor == "radar":
+            ren = QgsSingleBandGrayRenderer(r.dataProvider(), 1)
+            ce = QgsContrastEnhancement(r.dataProvider().dataType(1))
+            ce.setContrastEnhancementAlgorithm(QgsContrastEnhancement.StretchToMinimumMaximum)
+            ce.setMinimumValue(-25.0); ce.setMaximumValue(0.0)
+            ren.setContrastEnhancement(ce); r.setRenderer(ren)
+        p.addMapLayer(r, False); n = g.addLayer(r); n.setItemVisibilityChecked(False)
+        nota(r, txt + " Já registrada no projeto v6. SOMENTE LEITURA.", f"dados/imagens_sentinel/{tif.name}")
+    else:
+        print(f"aviso: sem imagem para {ativo} {d} ({tif.name})")
+    g.setExpanded(False)
+    g.setItemVisibilityChecked(False)  # o tema 9.2 abre na cheia de outubro; ligue o subgrupo para comparar
+    print(f"{ativo} {sensor}: {n_cenas} cenas, maior nível {d} ({nivel:.0f} cm), imagem {'sim' if tif.exists() else 'não'}")
+
+
+subgrupo_cenas("in19", "IN19", "radar", "IN19 · cenas de radar 2017–2024 (pontos cinza)", "cenas boas de radar 2017–2024 na área urbana")
+subgrupo_cenas("in32", "IN32 óptico", "optico", "IN32 · cenas ópticas 2017–2024 (pontos cinza)", "cenas boas do Sentinel-2 2017–2024 na área urbana")
+subgrupo_cenas("in33_radar", "IN33 radar", "radar", "IN33 · cenas novas de radar 2016–2026 (pontos cinza)", "cenas novas boas de radar 2016–2026")
+subgrupo_cenas("in33_optico", "IN33 óptico", "optico", "IN33 · cenas novas ópticas 2016–2026 (pontos cinza)", "cenas novas boas do Sentinel-2 2016–2026")
 
 # ---------------------------------------------------------------- 9.3 comparação de delimitações (IN14, IN15, IN16)
 m1252 = vetor("in16_manchas_sgb_cumulativas", "IN16 · mancha SGB até 1.252 cm (cumulativa, no limite)", g93,

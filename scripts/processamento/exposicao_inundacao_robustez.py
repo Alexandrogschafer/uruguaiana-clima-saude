@@ -100,6 +100,14 @@ def gravar(t: pd.DataFrame, nome: str, titulo: str, colunas: dict, nota: str = "
     faltam = [x for x in t.columns if x not in colunas]
     if faltam:
         raise KeyError(f"{nome}: coluna sem descrição: {faltam}")
+    if "recorte" in t.columns and "linha" in t.columns:
+        # rodada A26: mesmo rótulo de saída da síntese (A25): nas manchas por cota a área e a contagem são da mancha inteira;
+        # "município" segue como chave interna nas tabelas do roteiro
+        cheia = t.linha.astype(str).str.startswith("cheia de ") & (t.recorte == es.MUNICIPIO)
+        t = t.assign(recorte=t.recorte.where(~cheia, es.RECORTE_MANCHA_INTEIRA))
+        colunas = {**colunas, "recorte": "município, cidade ou mancha inteira (manchas por cota, sem recorte no limite municipal)"}
+        kw = {**kw, "correcoes": [{**x, "rodada": "A26", "origem": "mesma correção da síntese na rodada A25"} for x in es.CORRECAO_RECORTE],
+              "definicao_do_recorte": es.DEFINICAO_RECORTE}
     arq = SAIDA / f"{nome}.csv"
     t.to_csv(arq, index=False)
     arq.with_suffix(".md").write_text(f"**{titulo}**\n\n{em_md(t, casas)}\n" + (f"\n{nota}\n" if nota else ""), encoding="utf-8")
