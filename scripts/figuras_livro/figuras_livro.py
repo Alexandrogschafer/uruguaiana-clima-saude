@@ -942,6 +942,7 @@ def fig_12_3(saida):
 
 # ---------------------------------------------------------------- execução
 FIGURAS = [
+    ("fig_1-1_localizacao", "1", "1.1", M.fig_1_1),
     ("fig_1-2_relevo-hipsometria", "1", "1.2", M.fig_1_2),
     ("fig_1-3_pedologia", "1", "1.3", M.fig_1_3),
     ("fig_1-4_hidrografia-pocos", "1", "1.4", M.fig_1_4),
@@ -949,9 +950,11 @@ FIGURAS = [
     ("fig_2-2_chuva-anual-normais", "2", "2.2", fig_2_2),
     ("fig_2-3_temperatura-mensal", "2", "2.3", fig_2_3),
     ("fig_2-4_estacoes-de-entrada", "2", "2.4", fig_2_4),
+    ("fig_3-1_regua-faixas-cheias", "3", "3.1", M.fig_3_1),
     ("fig_3-2_maximas-anuais-regua", "3", "3.2", fig_3_2),
     ("fig_3-3_cota-tempo-de-retorno", "3", "3.3", fig_3_3),
     ("fig_3-4_esquema-zero-da-regua", "3", "3.4", M.fig_3_4),
+    ("fig_4-1_uso-solo-2024", "4", "4.1", M.fig_4_1),
     ("fig_4-2_uso-solo-area-por-classe", "4", "4.2", fig_4_2),
     ("fig_4-3_area-urbanizada", "4", "4.3", fig_4_3),
     ("fig_4-4_areas-de-risco-inundacao", "4", "4.4", M.fig_4_4),
@@ -966,6 +969,7 @@ FIGURAS = [
     ("fig_8-2_interrupcoes-energia", "8", "8.2", fig_8_2),
     ("fig_8-3_saneamento-snis-sinisa", "8", "8.3", fig_8_3),
     ("fig_8-4_malha-viaria-equipamentos", "8", "8.4", M.fig_8_4),
+    ("fig_9-1_manchas-sgb-quatro-cotas", "9", "9.1", M.fig_9_1),
     ("fig_10-1_spi12", "10", "10.1", fig_10_1),
     ("fig_10-2_spi-decretos-estiagem", "10", "10.2", fig_10_2),
     ("fig_10-3_dias-secos-consecutivos", "10", "10.3", fig_10_3),
@@ -1016,7 +1020,12 @@ def main() -> None:
     def chave(l):
         c, i = (l.get("item") or "99.99").split(".")
         return (int(c), int(i), l["arquivo"])
-    todas = sorted([l for l in antigas if l["arquivo"] not in feitos] + linhas, key=chave)
+    # cópia raster de um item agora gerado por script sai do CSV (rodada A21: 1.1, 3.1, 4.1 e 9.1)
+    itens_gerados = {l["item"] for l in linhas}
+    substituidas = [l for l in antigas if l["item"] in itens_gerados and l.get("modo", "").startswith("cópia")]
+    for l in substituidas:
+        logger.info("cópia substituída no CSV: %s (o arquivo antigo, se ainda existir, deve ser apagado à mão)", l["arquivo"])
+    todas = sorted([l for l in antigas if l["arquivo"] not in feitos and l not in substituidas] + linhas, key=chave)
     if todas:
         with open(arq_csv, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.DictWriter(f, fieldnames=CAMPOS_CSV, delimiter=";", extrasaction="ignore", restval="")
