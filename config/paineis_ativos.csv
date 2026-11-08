@@ -30,6 +30,9 @@ TB28,Plano Diretor: ocupacao-urbana,bloqueada,,,,,
 TB29,Plano Diretor: sistema-viario,bloqueada,,,,,
 TB30,Plano Diretor: toponimia,bloqueada,,,,,
 TB31,Plano Diretor: zoneamento,bloqueada,,,,,
+TB32,limites das UFs do Brasil (IBGE Malhas),livre,,data/raw/vetor/limites-uf_ibge-malhas_atual_vetorial.gpkg,,dados abertos IBGE,https://servicodados.ibge.gov.br/api/docs/malhas
+TB33,municípios da UF (IBGE Malhas),livre,,data/raw/vetor/municipios-uf-43_ibge-malhas_atual_vetorial.gpkg,,dados abertos IBGE,https://servicodados.ibge.gov.br/api/docs/malhas
+TB34,países do Natural Earth 1:10m,livre,,data/raw/vetor/paises_natural-earth_v5_10m.gpkg,,domínio público (Natural Earth),https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/
 PD01,série populacional,livre,,data/processed/populacao-serie-temporal_ibge-sidra_1970-2025_municipal.csv,conferido,,
 PD02,indicadores demográficos,livre,,data/processed/demografia-indicadores_ibge-sidra_1970-2022_municipal.csv,conferido,,
 PD03,pirâmides etárias,depende de conferência no QGIS,,docs/dinamica_populacional/tabelas/piramide-etaria_ibge-censo_1970-2022_municipal.csv,,,

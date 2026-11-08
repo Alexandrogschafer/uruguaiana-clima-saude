@@ -12,10 +12,15 @@ Padrão visual único das figuras do livro.
 - Sem título dentro da imagem. A fonte do dado vai como nota curta no rodapé
   (rodape()). Eixos com unidade. Fundo branco e grade leve só no eixo y.
 
-A fonte tipográfica é a Plus Jakarta Sans dos painéis (fonts/, OFL). O
-arquivo é woff2 e o matplotlib não lê woff2, então ele é convertido para TTF
-num diretório temporário fora do repositório. Se a conversão falhar, a figura
-sai em DejaVu Sans e um aviso vai para o log.
+A fonte tipográfica é a Plus Jakarta Sans dos painéis (fonts/, OFL), no
+subconjunto latin (o latin-ext só traz os glifos extras do Leste Europeu e não
+tem as minúsculas nem os acentos do português). O arquivo é woff2 variável
+(eixo wght 200–800) e o matplotlib não lê woff2 nem escolhe instância de fonte
+variável, então fontTools.varLib.instancer gera duas instâncias estáticas em
+TTF, regular (wght 400) e negrito (wght 700), num diretório temporário fora do
+repositório. Glifos que o subconjunto não tem (≥, →) caem na DejaVu Sans, a
+segunda da lista de famílias. Se a conversão falhar, a figura sai toda em
+DejaVu Sans e um aviso vai para o log.
 """
 
 from __future__ import annotations
@@ -66,21 +71,44 @@ TAM_RODAPE = 6.0
 _FONTE_OK: bool | None = None
 
 
-def _registrar_fonte() -> str:
-    """Converte a Plus Jakarta Sans (woff2) para TTF e registra; devolve o nome da família."""
-    global _FONTE_OK
-    woff2 = RAIZ / "fonts" / "plus-jakarta-sans" / "plus-jakarta-sans_latin-ext.woff2"
-    destino = Path(tempfile.gettempdir()) / "climapampa_fontes" / "PlusJakartaSans.ttf"
-    try:
-        if not destino.exists():
-            from fontTools.ttLib import TTFont
+SUBCONJUNTO_FONTE = "plus-jakarta-sans_latin.woff2"
+PESOS_FONTE = {400: "Regular", 700: "Bold"}
 
-            destino.parent.mkdir(parents=True, exist_ok=True)
-            f = TTFont(str(woff2))
-            f.flavor = None
-            f.save(str(destino))
-        font_manager.fontManager.addfont(str(destino))
-        nome = font_manager.FontProperties(fname=str(destino)).get_name()
+
+def _instancia(woff2: Path, destino: Path, peso: int, estilo: str) -> None:
+    """Instância estática da fonte variável no peso pedido, gravada como TTF."""
+    from fontTools.ttLib import TTFont
+    from fontTools.varLib import instancer
+
+    f = instancer.instantiateVariableFont(TTFont(str(woff2)), {"wght": peso})
+    f.flavor = None
+    # nomes e peso explícitos: o matplotlib decide o negrito por usWeightClass e pelo estilo (name ID 2)
+    familia = "Plus Jakarta Sans"
+    nomes = f["name"]
+    for nid, valor in ((1, familia), (2, estilo), (4, f"{familia} {estilo}"),
+                       (6, f"PlusJakartaSans-{estilo}"), (16, familia), (17, estilo)):
+        nomes.setName(valor, nid, 3, 1, 0x409)
+    f["OS/2"].usWeightClass = peso
+    f["OS/2"].fsSelection = (f["OS/2"].fsSelection & ~0b1100001) | (0b100000 if peso >= 700 else 0b1000000)
+    f["head"].macStyle = 1 if peso >= 700 else 0
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    f.save(str(destino))
+
+
+def _registrar_fonte() -> str:
+    """Gera as instâncias regular e negrito da Plus Jakarta Sans (latin) e registra; devolve a família."""
+    global _FONTE_OK
+    woff2 = RAIZ / "fonts" / "plus-jakarta-sans" / SUBCONJUNTO_FONTE
+    pasta = Path(tempfile.gettempdir()) / "climapampa_fontes"
+    try:
+        nome = None
+        for peso, estilo in PESOS_FONTE.items():
+            # nome do TTF leva subconjunto e peso: um TTF velho de outro subconjunto não é reaproveitado
+            destino = pasta / f"PlusJakartaSans-{woff2.stem.split('_')[-1]}-{peso}.ttf"
+            if not destino.exists() or destino.stat().st_mtime < woff2.stat().st_mtime:
+                _instancia(woff2, destino, peso, estilo)
+            font_manager.fontManager.addfont(str(destino))
+            nome = font_manager.FontProperties(fname=str(destino)).get_name()
         _FONTE_OK = True
         return nome
     except Exception as erro:  # sem a fonte, segue com a padrão

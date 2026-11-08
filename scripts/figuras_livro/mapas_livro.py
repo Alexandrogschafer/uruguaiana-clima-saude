@@ -17,6 +17,7 @@ scripts/utils/recorte_municipio.py.
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
@@ -518,7 +519,7 @@ def fig_1_1(saida):
     return fig, {"produto": [arq_uf, arq_mu, arq_pa, arq_ag, arq_ur, ARQ_ESTACAO],
                  "fonte": "IBGE, API de Malhas Territoriais e Áreas Urbanizadas do Brasil (2019); Natural Earth 1:10m (domínio público); © colaboradores do OpenStreetMap (ODbL); ANA, estação fluviométrica 77150000",
                  "ativos": "TB01 (livre); TB16 (livre); TB09 (livre); IN04 (livre, só as coordenadas da estação); "
-                           "malhas de UF e municípios do IBGE e países do Natural Earth sem linha no registro (dados abertos/domínio público)"}
+                           "TB32 (livre); TB33 (livre); TB34 (livre)"}
 
 
 # ---------------------------------------------------------------- 3.1 a régua, faixas e cheias
@@ -594,8 +595,6 @@ def fig_3_1(saida):
 def fig_4_1(saida):
     import json
     import re
-    from rasterio.features import shapes
-    from shapely.geometry import shape
     sys.path.insert(0, str(RAIZ / "scripts" / "geoportal"))
     from paleta_mapbiomas import PALETA_HEX
     tifs = sorted(R.glob("raster/uso-solo_mapbiomas_*_30m.tif"), key=lambda p: int(re.search(r"_(\d{4})_", p.name)[1]))
@@ -614,14 +613,17 @@ def fig_4_1(saida):
     px_km2 = abs(tr.a * tr.e) / 1e6
     classes, cont = np.unique(a[a > 0], return_counts=True)
     area = pd.Series(cont * px_km2, index=classes).sort_values(ascending=False)
-    # vetorização dos pixels (30 m nativos, sem generalização): um polígono por mancha contígua de classe
-    feicoes = [(int(v), shape(g)) for g, v in shapes(a, mask=a > 0, transform=tr)]
-    poli = gpd.GeoDataFrame({"classe": [v for v, _ in feicoes]}, geometry=[g for _, g in feicoes], crs=CRS)
+    # Camada como imagem (rodada A22): os ~2 milhões de pixels vetorizados davam um PDF de 6 MB.
+    # A imagem vai na grade nativa de 30 m, sem reamostragem nem generalização (interpolation="none"
+    # embute a matriz inteira no PDF); no tamanho impresso isso passa de 300 dpi (ver log).
+    # Fora do município fica transparente. Texto, legenda, escala e moldura continuam em vetor.
+    rgba = np.zeros(a.shape + (4,), dtype="uint8")
+    for cl in classes:
+        rgba[a == cl] = np.round(np.array(mcolors.to_rgba(PALETA_HEX[cl])) * 255).astype("uint8")
+    ext = (tr.c, tr.c + tr.a * a.shape[1], tr.f + tr.e * a.shape[0], tr.f)
     fig, ax = E.nova_figura(10)
     E.eixo_mapa(ax)
-    for cl, g in poli.groupby("classe"):
-        cor = PALETA_HEX[cl]
-        g.plot(ax=ax, color=cor, edgecolor=cor, lw=0.05, zorder=2)  # contorno da mesma cor fecha as frestas de antialias
+    ax.imshow(rgba, extent=ext, interpolation="none", zorder=2)
     limite(ax, mun)
     enquadrar(ax, mun)
     total = area.sum()
@@ -634,7 +636,15 @@ def fig_4_1(saida):
     E.barra_escala(ax, 20)
     E.seta_norte(ax, pos=(0.06, 0.90))
     E.nota_crs(ax)
-    E.rodape(fig, f"Fonte: Projeto MapBiomas, Coleção 10, {ano} (30 m), pixels vetorizados sem generalização; "
+    fig.canvas.draw()  # resolve o layout para medir o tamanho impresso do mapa
+    x0, x1 = ax.get_xlim()
+    larg_img_pol = ax.get_window_extent().width / fig.dpi * (ext[1] - ext[0]) / (x1 - x0)  # largura impressa do raster
+    dpi_efetivo = a.shape[1] / larg_img_pol
+    logging.getLogger("figuras_livro").info("4.1: imagem %d x %d px (30 m) em %.1f cm impressos = %.0f px por polegada",
+                                            a.shape[1], a.shape[0], larg_img_pol * 2.54, dpi_efetivo)
+    if dpi_efetivo < E.DPI:
+        raise ValueError(f"4.1: imagem com {dpi_efetivo:.0f} px por polegada, abaixo de {E.DPI} dpi")
+    E.rodape(fig, f"Fonte: Projeto MapBiomas, Coleção 10, {ano} (30 m), pixels na grade nativa, sem generalização; "
                   f"área dentro do limite municipal (IBGE), total {E.milhar(round(total))} km².")
     return fig, {"produto": [arq], "fonte": f"Projeto MapBiomas, Coleção 10 ({ano}) da série anual de mapas de cobertura e uso da terra do Brasil; IBGE, malha municipal",
                  "ativos": "CA07 (livre; raster bruto do qual deriva o PNG registrado); TB01 (livre)",
