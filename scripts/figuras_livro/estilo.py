@@ -127,7 +127,7 @@ def aplicar_padrao() -> None:
     })
 
 
-def nova_figura(altura_cm: float = 9.0, nrows: int = 1, ncols: int = 1, mosaico=None, **kw):
+def nova_figura(altura_cm: float = 9.0, nrows: int = 1, ncols: int = 1, mosaico=None, rodape_cm: float = 0.55, **kw):
     """Figura paisagem 16 x altura cm; reserva a faixa do rodapé.
 
     mosaico: lista de listas para plt.subplot_mosaic (devolve dict de eixos);
@@ -142,7 +142,7 @@ def nova_figura(altura_cm: float = 9.0, nrows: int = 1, ncols: int = 1, mosaico=
     else:
         fig, ax = plt.subplots(nrows, ncols, figsize=tam, **kw)
     # rodapé ocupa ~0,55 cm na base
-    fig.set_layout_engine("constrained", rect=(0, 0.55 / altura_cm, 1, 1 - 0.55 / altura_cm), h_pad=0.04, w_pad=0.04)
+    fig.set_layout_engine("constrained", rect=(0, rodape_cm / altura_cm, 1, 1 - rodape_cm / altura_cm), h_pad=0.04, w_pad=0.04)
     return fig, ax
 
 

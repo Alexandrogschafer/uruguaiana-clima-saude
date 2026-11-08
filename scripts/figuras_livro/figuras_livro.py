@@ -252,6 +252,106 @@ def fig_3_3(saida):
                  "ativos": "IN04 (livre); IN01 (livre, só os atributos cota e TR)"}
 
 
+
+# ---------------------------------------------------------------- capítulo 3 e 12: máximas anuais da régua
+CORTE_2026 = "31/10/2026"  # rótulo do ano parcial; a máxima de 2026 (16/10) não muda com o corte
+
+
+def regua_anual() -> pd.DataFrame:
+    r = pd.read_csv(P / "rio_regua_1940-2026_anual.csv")
+    r["ano_parcial_ou_lacuna"] = r["ano_parcial_ou_lacuna"].astype(str).str.lower() == "true"
+    return r
+
+
+def barras_maximas(ax, r, cor_cheia=None, cor_barra=None):
+    """Barras das máximas anuais: ano completo cheio, lacuna pontilhada, ano corrente hachurado."""
+    ult = int(r.ano.max())
+    ok = r[~r.ano_parcial_ou_lacuna]
+    lac = r[r.ano_parcial_ou_lacuna & (r.ano != ult)]
+    cor = r[r.ano == ult]
+    cb = cor_barra or C["primaria"]
+    ax.bar(ok.ano, ok.maxima_cm, width=0.75, color=cb, zorder=2)
+    ax.bar(lac.ano, lac.maxima_cm, width=0.75, facecolor="white", edgecolor=cb, hatch="....", lw=0.5, zorder=2)
+    ax.bar(cor.ano, cor.maxima_cm, width=0.75, facecolor="white", edgecolor=cor_cheia or C["laranja"], hatch="////", lw=0.8, zorder=3)
+    ax.axhline(850, color=C["destaque"], ls="--", lw=0.9, zorder=4)
+    ax.set_ylabel("Máxima anual na régua (cm)")
+    ax.yaxis.set_major_formatter(FuncFormatter(E.milhar))
+    ax.set_xlim(1938, 2029)
+    return ok, lac, cor
+
+
+def fig_3_2(saida):
+    r = regua_anual()
+    fig, ax = E.nova_figura(9)
+    ok, lac, cor = barras_maximas(ax, r)
+    c = cor.iloc[0]
+    d = pd.to_datetime(c.maxima_data)
+    ax.annotate(f"{int(c.ano)}, até {CORTE_2026}:\ncheia de outubro, {E.milhar(round(c.maxima_cm))} cm em {d:%d/%m}",
+                (c.ano, c.maxima_cm), xytext=(2028.5, r.maxima_cm.max() * 1.13), textcoords="data", ha="right", va="center",
+                fontsize=E.TAM_TEXTO - 1.5, color=C["laranja"], zorder=6,
+                bbox=dict(boxstyle="square,pad=0.15", facecolor="white", edgecolor="none"),
+                arrowprops=dict(arrowstyle="-", color=C["laranja"], lw=0.6))
+    mx = r.loc[r.maxima_cm.idxmax()]
+    ax.annotate(f"{int(mx.ano)}: {E.milhar(round(mx.maxima_cm))} cm", (mx.ano, mx.maxima_cm), xytext=(0, 3),
+                textcoords="offset points", ha="center", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
+    acima = int((ok.maxima_cm > 850).sum())
+    leg = [Patch(color=C["primaria"], label=f"ano completo ({acima} de {len(ok)} passaram de 850 cm)"),
+           Patch(facecolor="white", edgecolor=C["primaria"], hatch="....", lw=0.5, label="ano com menos de 80 % dos dias"),
+           Patch(facecolor="white", edgecolor=C["laranja"], hatch="////", lw=0.8, label=f"{int(c.ano)}: parcial, até {CORTE_2026}"),
+           Line2D([], [], color=C["destaque"], ls="--", lw=0.9, label="850 cm: a água começa a entrar na cidade")]
+    ax.legend(handles=leg, loc="upper left", bbox_to_anchor=(0, 0.93), fontsize=E.TAM_TEXTO - 1.5)
+    ax.set_ylim(0, r.maxima_cm.max() * 1.22)
+    eixo_anos(ax)
+    E.rodape(fig, "Fonte: ANA, estação 77150000: maior leitura das 7h/17h (série histórica; 2015 com dado bruto) e telemetria de 15 min em 2026.")
+    return fig, {"produto": [P / "rio_regua_1940-2026_anual.csv"],
+                 "fonte": "ANA, HidroWeb e telemetria, estação fluviométrica 77150000 (Uruguaiana)",
+                 "ativos": "IN04 (livre); máximas derivadas da régua diária, não do arquivo de IN06"}
+
+
+def fig_12_2(saida):
+    r = regua_anual()
+    t = pd.read_csv(P / "rio_tendencia-regua_1940-2026_anual.csv")
+    t = t[(t.variavel == "maxima_cm") & (t.cenario == "todos_os_anos")].set_index("periodo")
+    fig, ax = E.nova_figura(10, rodape_cm=0.95)
+    barras_maximas(ax, r, cor_barra=C["base"])
+    estilos = {"1940-2026": (C["tinta"], "-", C["contexto"], 0.30), "1991-2026": (C["laranja"], "--", C["laranja"], 0.15)}
+    textos = []
+    for per, (cor, ls, cor_ic, alfa) in estilos.items():
+        a0, a1 = map(int, per.split("-"))
+        sub = r[(r.ano >= a0) & (r.ano <= a1)].dropna(subset=["maxima_cm"])
+        lin = t.loc[per]
+        b, lo, hi = lin.sen_por_10_anos / 10, lin.sen_ic95_inf_por_10_anos / 10, lin.sen_ic95_sup_por_10_anos / 10
+        xm, ym = np.median(sub.ano), np.median(sub.maxima_cm)
+        x = np.array([a0, a1])
+        ax.fill_between(x, ym + lo * (x - xm), ym + hi * (x - xm), color=cor_ic, alpha=alfa, lw=0, zorder=4)
+        ax.plot(x, ym + b * (x - xm), color=cor, ls=ls, lw=1.6, zorder=5)
+        sig = lin.mk_p < 0.05
+        textos.append((per, cor, ls, b, lo, hi, lin.mk_p, sig, ax, x, ym + b * (x - xm)))
+    for per, cor, ls, b, lo, hi, p, sig, _ax, x, y in textos:
+        rot = (f"{per.replace('-', '–')}: {'+' if b >= 0 else ''}{E.num(10 * b)} cm/década, "
+               f"p = {E.num(p, 3)} — {'tendência significativa' if sig else 'sem tendência significativa'}")
+        ax.annotate(rot, (x[-1], y[-1]), xytext=(-4, 26 if per.startswith("1940") else -30), textcoords="offset points",
+                    ha="right", fontsize=E.TAM_TEXTO - 1.5, color=cor, fontweight="bold" if sig else "normal",
+                    bbox=dict(boxstyle="round,pad=0.2", facecolor="white", edgecolor=cor, lw=0.5),
+                    arrowprops=dict(arrowstyle="-", color=cor, lw=0.5), zorder=8)
+    leg = [Line2D([], [], color=C["tinta"], lw=1.6, label="reta de Sen, 1940–2026 (faixa: IC 95 %)"),
+           Line2D([], [], color=C["laranja"], lw=1.6, ls="--", label="reta de Sen, 1991–2026 (faixa: IC 95 %)"),
+           Patch(facecolor="white", edgecolor=C["laranja"], hatch="////", lw=0.8, label=f"2026 parcial, até {CORTE_2026}"),
+           Line2D([], [], color=C["destaque"], ls="--", lw=0.9, label="850 cm: a água começa a entrar na cidade")]
+    ax.legend(handles=leg, loc="upper left", fontsize=E.TAM_TEXTO - 1.5, ncol=1)
+    ax.set_ylim(0, r.maxima_cm.max() * 1.3)
+    eixo_anos(ax)
+    l1, l2 = t.loc["1940-2026"], t.loc["1991-2026"]
+    E.rodape(fig, "Fonte: ANA, estação 77150000. Mann-Kendall (correção de empates, sem correção de autocorrelação) e declividade de Sen, cm por década:\n"
+                  f"1940–2026 ({int(l1.n_anos)} anos): +{E.num(l1.sen_por_10_anos)} (IC 95 %: {E.num(l1.sen_ic95_inf_por_10_anos)} a "
+                  f"{E.num(l1.sen_ic95_sup_por_10_anos)}), p = {E.num(l1.mk_p, 3)}; "
+                  f"1991–2026 ({int(l2.n_anos)} anos): +{E.num(l2.sen_por_10_anos)} (IC 95 %: {E.num(l2.sen_ic95_inf_por_10_anos)} a "
+                  f"{E.num(l2.sen_ic95_sup_por_10_anos)}), p = {E.num(l2.mk_p, 3)}.".replace(": -", ": −"))
+    return fig, {"produto": [P / "rio_regua_1940-2026_anual.csv", P / "rio_tendencia-regua_1940-2026_anual.csv"],
+                 "fonte": "ANA, estação fluviométrica 77150000; teste de Mann-Kendall e estimador de Sen (1968)",
+                 "ativos": "IN04 (livre); máximas derivadas da régua diária, não do arquivo de IN06"}
+
+
 # ---------------------------------------------------------------- capítulo 4
 def mapbiomas() -> pd.DataFrame:
     return pd.read_csv(P / "uso-solo_mapbiomas_serie-temporal_area-por-classe.csv")
@@ -849,6 +949,7 @@ FIGURAS = [
     ("fig_2-2_chuva-anual-normais", "2", "2.2", fig_2_2),
     ("fig_2-3_temperatura-mensal", "2", "2.3", fig_2_3),
     ("fig_2-4_estacoes-de-entrada", "2", "2.4", fig_2_4),
+    ("fig_3-2_maximas-anuais-regua", "3", "3.2", fig_3_2),
     ("fig_3-3_cota-tempo-de-retorno", "3", "3.3", fig_3_3),
     ("fig_3-4_esquema-zero-da-regua", "3", "3.4", M.fig_3_4),
     ("fig_4-2_uso-solo-area-por-classe", "4", "4.2", fig_4_2),
@@ -871,8 +972,12 @@ FIGURAS = [
     ("fig_11-1_dias-maxima-35", "11", "11.1", fig_11_1),
     ("fig_11-3_focos-queimada", "11", "11.3", fig_11_3),
     ("fig_12-1_tendencia-dias-quentes", "12", "12.1", fig_12_1),
+    ("fig_12-2_tendencia-maxima-rio", "12", "12.2", fig_12_2),
     ("fig_12-3_adaptabrasil-setores", "12", "12.3", fig_12_3),
 ]
+
+
+CAMPOS_CSV = ["arquivo", "capitulo", "item", "produto_origem", "data_geracao", "fonte_a_citar", "ativos_registro", "modo"]
 
 
 def main() -> None:
@@ -890,7 +995,8 @@ def main() -> None:
             E.salvar(fig, a.saida, nome)
             linhas.append({"arquivo": f"{nome}.png; {nome}.pdf", "capitulo": cap, "item": item,
                            "produto_origem": "; ".join(rel(p) for p in meta["produto"]),
-                           "data_geracao": hoje, "fonte_a_citar": meta["fonte"], "ativos_registro": meta["ativos"]})
+                           "data_geracao": hoje, "fonte_a_citar": meta["fonte"], "ativos_registro": meta["ativos"],
+                           "modo": "gerada por script (scripts/figuras_livro)"})
             logger.info("ok %s", nome)
         except Pendente as p:
             pendentes.append({"item": item, "nome": nome, "motivo": str(p)})
@@ -898,17 +1004,22 @@ def main() -> None:
     # CSV de controle: com --so, atualiza só as linhas das figuras geradas agora e mantém as demais
     arq_csv, arq_pend = a.saida / "figuras_geradas.csv", a.saida / "figuras_pendentes.json"
     antigas, pend_antigas = [], []
-    if a.so and arq_csv.exists():
+    if arq_csv.exists():  # mantém as linhas das cópias (modo "cópia") e, com --so, as das figuras não refeitas
         with open(arq_csv, encoding="utf-8-sig", newline="") as f:
             antigas = list(csv.DictReader(f, delimiter=";"))
         if arq_pend.exists():
             pend_antigas = json.loads(arq_pend.read_text(encoding="utf-8"))
     feitos = {l["arquivo"] for l in linhas} | {f"{p['nome']}.png; {p['nome']}.pdf" for p in pendentes}
+    if not a.so:  # rodada completa: descarta toda linha antiga de figura gerada por script
+        feitos |= {f"{n}.png; {n}.pdf" for n, *_r in FIGURAS}
     ordem = {f"{n}.png; {n}.pdf": i for i, (n, *_r) in enumerate(FIGURAS)}
-    todas = sorted([l for l in antigas if l["arquivo"] not in feitos] + linhas, key=lambda l: ordem.get(l["arquivo"], 999))
+    def chave(l):
+        c, i = (l.get("item") or "99.99").split(".")
+        return (int(c), int(i), l["arquivo"])
+    todas = sorted([l for l in antigas if l["arquivo"] not in feitos] + linhas, key=chave)
     if todas:
         with open(arq_csv, "w", newline="", encoding="utf-8-sig") as f:
-            w = csv.DictWriter(f, fieldnames=list(todas[0]), delimiter=";")
+            w = csv.DictWriter(f, fieldnames=CAMPOS_CSV, delimiter=";", extrasaction="ignore", restval="")
             w.writeheader()
             w.writerows(todas)
     nomes_feitos = {l["arquivo"].split(".png")[0] for l in linhas}
