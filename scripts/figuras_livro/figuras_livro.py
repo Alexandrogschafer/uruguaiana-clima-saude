@@ -139,7 +139,7 @@ def fig_2_2(saida):
     fig, ax = E.nova_figura(9)
     ax.bar(a.index, a.values, width=0.75, color=C["contexto"], zorder=2)
     estilos = {"1961-1990": ("-", C["tinta"]), "1981-2010": ("--", C["primaria"]), "1991-2020": (":", C["laranja"])}
-    ys = afastar(list(na.values), 75)
+    ys = afastar(list(na.values), 90)  # 90 mm: com a Plus Jakarta, 75 mm deixava os rótulos colados (rodada A23)
     for (per, v), yl in zip(na.items(), ys):
         i, f = map(int, per.split("-"))
         ls, cor = estilos[per]
@@ -913,7 +913,9 @@ def fig_12_3(saida):
             else:
                 ax.scatter(f.valor, yy, s=20, color=C["amarelo"], marker="D", edgecolor=C["tinta"], lw=0.4, zorder=4)
     ax.set_yticks(ypos, rot, fontsize=E.TAM_TEXTO - 1.5)
-    ax.invert_yaxis()
+    # folga no topo: o título do primeiro grupo (em y = -0,75) encostava nos rótulos de faixa do eixo
+    # superior (rodada A23); eixo invertido, de cima para baixo
+    ax.set_ylim(max(ypos) + 0.7, -1.45)
     for yy, st in sep:
         ax.annotate(st, (0, yy - 0.75), xycoords=("axes fraction", "data"), fontsize=E.TAM_TEXTO - 1, color=C["tinta2"],
                     fontweight="bold", va="center")

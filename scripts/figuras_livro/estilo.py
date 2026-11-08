@@ -59,6 +59,10 @@ CORES = {
     "destaque": "#B83A42",   # --rotulo
     "amarelo": "#fab219",    # --status-warning
     "fundo_suave": "#E3F0F5",  # --accent-soft
+    # Hidrônimos nos mapas (rodada A23): a fonte não tem itálico, então rio, oceano e lagoa se
+    # distinguem pela cor, com a mesma família e o mesmo peso dos demais rótulos. Contraste 6,9:1
+    # sobre o halo branco e 4,6:1 direto sobre a água clara dos mapas.
+    "hidronimo": "#1f5c99",
 }
 # Ordem das séries categóricas (conferida em conferir_paleta()).
 CATEGORICAS = [CORES["primaria"], CORES["laranja"], CORES["tinta"], CORES["amarelo"]]

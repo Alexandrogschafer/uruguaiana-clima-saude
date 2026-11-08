@@ -199,6 +199,47 @@ def fig_1_4(saida):
 
 
 # ---------------------------------------------------------------- 4.4 áreas sujeitas a inundação
+# posições candidatas em volta do ponto de ancoragem (pontos tipográficos), da mais perto à mais longe
+_CANDIDATOS_PT = [(dx * k, dy * k) for k in (1, 1.5, 2.1)
+                  for dx, dy in ((0, 11), (0, -11), (14, 0), (-14, 0), (12, 10), (-12, 10), (12, -10), (-12, -10))]
+
+
+def rotulos_com_chamada(ax, rotulos, obstaculos):
+    """Põe cada rótulo na primeira posição livre; fora da posição preferida, ganha linha de chamada.
+
+    rotulos: lista de (ancora, preferida, texto, kw): ancora = (x, y) do ponto que o rótulo identifica,
+    preferida = (x, y) onde ele fica sem linha; ambos em coordenadas de dados. kw vai para ax.annotate.
+    obstaculos: textos já desenhados que o rótulo não pode tocar. Os limites do eixo já precisam estar
+    definidos, porque a colisão é medida no desenho.
+    """
+    from matplotlib.text import Text
+    fig = ax.figure
+    fig.canvas.draw()
+    r = fig.canvas.get_renderer()
+    folga = lambda bb: bb.expanded(1.06, 1.15)  # noqa: E731
+    ocupados = [folga(Text.get_window_extent(o, r)) for o in obstaculos]
+    criados = []
+    for ancora, preferida, texto, kw in rotulos:
+        tentativas = [dict(xy=preferida, xytext=(0, 0))] + [
+            dict(xy=ancora, xytext=d, arrowprops=dict(arrowstyle="-", color=kw.get("color", C["tinta"]), lw=0.5,
+                                                    shrinkA=1, shrinkB=0)) for d in _CANDIDATOS_PT]
+        for n, t in enumerate(tentativas):
+            a = ax.annotate(texto, textcoords="offset points", ha="center", va="center", **t, **kw)
+            a.update_positions(r)  # sem isso a anotação nova é medida na posição antiga
+            bb = Text.get_window_extent(a, r)  # só o texto, sem a linha de chamada
+            if not any(bb.overlaps(o) for o in ocupados):
+                break
+            if n < len(tentativas) - 1:
+                a.remove()
+        else:
+            logging.getLogger("figuras_livro").warning("rótulo %s sem posição livre", texto)
+        if n:
+            logging.getLogger("figuras_livro").info("rótulo %s deslocado %s pt, com linha de chamada", texto, t["xytext"])
+        ocupados.append(folga(bb))
+        criados.append(a)
+    return criados
+
+
 def fig_4_4(saida):
     arq_s = R / "vetor" / "relatorio-setorizacao-risco_sgb_2014_02-sig-uruguaiana-rs-risco.zip"
     arq_b = R / "vetor" / "populacao-areas-de-risco_ibge_2018_bater.zip"
@@ -217,25 +258,17 @@ def fig_4_4(saida):
     bairros.plot(ax=ax, facecolor="#f7f6f3", edgecolor=C["contexto"], lw=0.4, zorder=1)
     col_nome = "NM_BAIRRO" if "NM_BAIRRO" in bairros else [c for c in bairros.columns if "nome" in c.lower() or "NM_" in c][0]
     import matplotlib.patheffects as pe
-    usados = []
+    usados, nomes_bairro = [], []
     for _, b in bairros.iterrows():
         pt = b.geometry.representative_point()
         x, y = pt.x, pt.y
         while any(abs(x - ux) < 900 and abs(y - uy) < 160 for ux, uy in usados):  # afasta rótulos colados
             y -= 180
         usados.append((x, y))
-        ax.text(x, y, str(b[col_nome]), ha="center", va="center", fontsize=4.2, color=C["tinta2"], zorder=6,
-                path_effects=[pe.withStroke(linewidth=1.5, foreground="white")])
+        nomes_bairro.append(ax.text(x, y, str(b[col_nome]), ha="center", va="center", fontsize=4.2, color=C["tinta2"],
+                                    zorder=6, path_effects=[pe.withStroke(linewidth=1.5, foreground="white")]))
     setores.plot(ax=ax, facecolor=mcolors.to_rgba(C["laranja"], 0.30), edgecolor=C["laranja"], lw=1.1, zorder=3)
     bater.plot(ax=ax, facecolor="none", edgecolor=C["primaria"], lw=1.1, ls="--", hatch="////", zorder=4)
-    for i, (_, s) in enumerate(setores.sort_values(setores.columns[0]).iterrows(), 1):
-        pt = s.geometry.representative_point()
-        ax.text(pt.x - 180, pt.y + 120, f"S{i}", fontsize=E.TAM_TEXTO - 1, fontweight="bold", color=C["laranja"], ha="center",
-                va="center", zorder=7, bbox=dict(boxstyle="round,pad=0.12", facecolor="white", edgecolor="none", alpha=0.8))
-    for i, (_, s) in enumerate(bater.sort_values("GEO_BATER").iterrows(), 1):
-        pt = s.geometry.representative_point()
-        ax.text(pt.x + 180, pt.y - 120, f"A{i}", fontsize=E.TAM_TEXTO - 1, fontweight="bold", color=C["primaria"], ha="center",
-                va="center", zorder=7, bbox=dict(boxstyle="round,pad=0.12", facecolor="white", edgecolor="none", alpha=0.8))
     x0, y0, x1, y1 = quadro
     dx, dy = (x1 - x0) * 0.04, (y1 - y0) * 0.04
     ax.set_xlim(x0 - dx, x1 + dx)
@@ -254,6 +287,20 @@ def fig_4_4(saida):
     ax.text(0.99, 0.985, "SIRGAS 2000 / UTM 21S (EPSG:31981)", transform=ax.transAxes, ha="right", va="top",
             fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"], zorder=20)
     E.rodape(fig, "Fonte: SGB/CPRM, setorização de risco geológico de Uruguaiana (2014); IBGE, População em áreas de risco (BATER, 2018); IBGE, bairros 2022.")
+    # Rótulos S1–S4 e A1–A3 por último, já com o layout pronto: vão para a primeira posição que não toca
+    # nome de bairro nem outro rótulo; se saem do lugar, ganham linha de chamada (rodada A23: "S2" cobria
+    # "Bela Vista"). A posição de partida é a da rodada A19 (S a noroeste, A a sudeste do ponto interno).
+    caixa = dict(boxstyle="round,pad=0.12", facecolor="white", edgecolor="none", alpha=0.8)
+    rot = []
+    for i, (_, s) in enumerate(setores.sort_values(setores.columns[0]).iterrows(), 1):
+        pt = s.geometry.representative_point()
+        rot.append(((pt.x, pt.y), (pt.x - 180, pt.y + 120), f"S{i}", dict(fontsize=E.TAM_TEXTO - 1, fontweight="bold",
+                                                                      color=C["laranja"], zorder=7, bbox=caixa)))
+    for i, (_, s) in enumerate(bater.sort_values("GEO_BATER").iterrows(), 1):
+        pt = s.geometry.representative_point()
+        rot.append(((pt.x, pt.y), (pt.x + 180, pt.y - 120), f"A{i}", dict(fontsize=E.TAM_TEXTO - 1, fontweight="bold",
+                                                                      color=C["primaria"], zorder=7, bbox=caixa)))
+    rotulos_com_chamada(ax, rot, nomes_bairro)
     return fig, {"produto": [arq_s, arq_b, arq_bairros, arq_agua],
                  "fonte": "Serviço Geológico do Brasil, Setorização de áreas de risco geológico — Uruguaiana (2014); IBGE, População em áreas de risco no Brasil (2018); IBGE, Censo 2022, bairros",
                  "ativos": "RD03 (livre); RD04 (livre); TB02 (livre); TB09 (livre)"}
@@ -473,7 +520,7 @@ def fig_1_1(saida):
         a1.text(fx, fy, nome, transform=a1.transAxes, ha="center", va="center", fontsize=E.TAM_TEXTO - 2,
                 color=C["tinta2"], zorder=6)
     a1.text(0.88, 0.25, "Oceano\nAtlântico", transform=a1.transAxes, ha="center", fontsize=E.TAM_TEXTO - 2,
-            color="#3a6f8f", style="italic", zorder=6)
+            color=C["hidronimo"], zorder=6)
     a1.set_title("A. Onde fica", loc="left", fontsize=E.TAM_TEXTO, fontweight="bold", color=C["tinta"])
     E.barra_escala(a1, 200, pos=(0.55, 0.04))
 
@@ -501,7 +548,7 @@ def fig_1_1(saida):
     a2.text(0.15, 0.80, "ARGENTINA\n(Corrientes)", transform=a2.transAxes, ha="center", fontsize=E.TAM_TEXTO - 1.5,
             color=C["tinta2"], zorder=9)
     a2.text(0.125, 0.535, "rio Uruguai", transform=a2.transAxes, rotation=30, ha="center", va="center",
-            fontsize=E.TAM_TEXTO - 1, color="#2f6b8f", style="italic", zorder=9, path_effects=_halo())
+            fontsize=E.TAM_TEXTO - 1, color=C["hidronimo"], zorder=9, path_effects=_halo())
     a2.set_title("B. O município, a cidade e a régua", loc="left", fontsize=E.TAM_TEXTO, fontweight="bold", color=C["tinta"])
     leg = [Patch(facecolor=TERRA, edgecolor=C["tinta"], ls="--", lw=0.6, label="município de Uruguaiana"),
            Patch(facecolor=C["destaque"], alpha=0.85, label="área urbanizada (IBGE, 2019)"),
@@ -553,9 +600,19 @@ def fig_3_1(saida):
     xr, lr = 4.2, 0.75  # régua: x da borda esquerda e largura
     for lo, hi, nome, txt, cor in REGUA_FAIXAS:
         ax.add_patch(mpatches.Rectangle((xr, lo), lr, hi - lo, facecolor=cor, edgecolor="none", zorder=1))
-        ax.text(xr - 0.25, (lo + hi) / 2 + 22, nome.capitalize(), ha="right", va="center", fontsize=E.TAM_TEXTO + 0.5,
-                fontweight="bold", color=C["tinta"])
-        ax.text(xr - 0.25, (lo + hi) / 2 - 30, txt, ha="right", va="center", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"])
+        # Faixas largas: título em cima, subtítulo embaixo. Nas de 100 cm (atenção, alerta) os dois
+        # empilhados não cabem sem encostar na faixa vizinha (rodada A23: "750 cm" tocava "Atenção"),
+        # então vão na mesma linha: o subtítulo junto da régua e o título à esquerda dele.
+        if hi - lo > 100:
+            ax.text(xr - 0.25, (lo + hi) / 2 + 22, nome.capitalize(), ha="right", va="center",
+                    fontsize=E.TAM_TEXTO + 0.5, fontweight="bold", color=C["tinta"])
+            ax.text(xr - 0.25, (lo + hi) / 2 - 30, txt, ha="right", va="center", fontsize=E.TAM_TEXTO - 1.5,
+                    color=C["tinta2"])
+        else:
+            sub = ax.text(xr - 0.25, (lo + hi) / 2, txt, ha="right", va="baseline", fontsize=E.TAM_TEXTO - 1.5,
+                          color=C["tinta2"])
+            ax.annotate(nome.capitalize(), xy=(0, 0), xycoords=sub, xytext=(-4, 0), textcoords="offset points",
+                        ha="right", va="baseline", fontsize=E.TAM_TEXTO + 0.5, fontweight="bold", color=C["tinta"])
         if lo:
             ax.plot([xr - 0.12, xr + lr], [lo, lo], color=C["tinta"], lw=0.8, zorder=3)
     ax.add_patch(mpatches.Rectangle((xr, 0), lr, 1400, facecolor="none", edgecolor=C["tinta"], lw=0.9, zorder=4))
@@ -688,7 +745,7 @@ def fig_9_1(saida):
     ax.text(0.12, 0.88, "ARGENTINA", transform=ax.transAxes, ha="center", fontsize=E.TAM_TEXTO - 1, color=C["tinta2"],
             fontweight="bold", zorder=7, path_effects=_halo())
     ax.text(0.30, 0.47, "rio Uruguai", transform=ax.transAxes, rotation=38, ha="center", fontsize=E.TAM_TEXTO - 0.5,
-            color="#2f4f6f", style="italic", zorder=7, path_effects=_halo())
+            color=C["hidronimo"], zorder=7, path_effects=_halo())
     leg = [Patch(facecolor=cor, edgecolor=C["base"], lw=0.3,
                  label=f"{E.milhar(int(c.cota_cm))} cm na régua · tempo de retorno de {E.num(c.tr_anos, 1).replace(',0', '')} anos")
            for (_, c), cor in zip(cotas.iloc[::-1].iterrows(), AZUIS_COTA[::-1])]
