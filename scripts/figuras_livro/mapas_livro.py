@@ -886,3 +886,98 @@ def fig_11_2(saida, alvo: str):
                  "ativos": ativos,
                  "nota": f"terra na janela: p5 {dist['p5']:.1f}, mediana {dist['mediana']:.1f}, p95 {dist['p95']:.1f} °C; "
                          f"{abaixo + acima} px fora da escala fixa {lo}–{hi} °C"}
+
+
+# ---------------------------------------------------------------- 11.2 final: painel padrão × dia extremo (rodada A31)
+# (a) mediana de verão das 62 cenas do conjunto principal = o padrão; (b) a cena de 23/01/2016 = um dia extremo (a mais
+# quente das 77; Tmax do ar de 38,4 °C na BR-DWGD, 38,1 °C na A809; conferida na rodada A30: sem defeito de produto e dentro
+# da reta LST × Tmax). Mesmo recorte, máscara e escala fixa das cenas individuais (fig_11_2), que ficam como apoio.
+LST_EXTREMO = "2016-01-23"
+LST_EXTREMO_TMAX_AR_C = 38.4  # BR-DWGD v3.2.4, pixel urbano, 23/01/2016 (rodada A30)
+
+
+def _mapa_lst(ax, alvo, camadas, cmap, norm):
+    """Um mapa da LST no recorte, sem rótulos de bairro; devolve a imagem e os valores de terra."""
+    mun, jan, agua, bairros = camadas
+    arq = _arq_lst(alvo)
+    with rasterio.open(arq) as src:
+        if str(src.crs) != CRS:
+            raise ValueError(f"raster fora do CRS de trabalho: {src.crs}")
+        a = src.read(1).astype("float64")
+        tr = src.transform
+    terra = ~geometry_mask(jan.geometry, out_shape=a.shape, transform=tr) \
+        & geometry_mask(agua.geometry, out_shape=a.shape, transform=tr) & np.isfinite(a)
+    ext = (tr.c, tr.c + tr.a * a.shape[1], tr.f + tr.e * a.shape[0], tr.f)
+    E.eixo_mapa(ax)
+    ax.set_facecolor(VIZINHO)
+    gpd.clip(mun, jan).plot(ax=ax, color=TERRA, edgecolor="none", zorder=0)
+    im = ax.imshow(np.where(terra, a, np.nan), extent=ext, cmap=cmap, norm=norm, interpolation="none", zorder=2)
+    agua.plot(ax=ax, color="#b9c3cc", edgecolor="none", zorder=3)
+    bairros.boundary.plot(ax=ax, color="white", lw=0.35, alpha=0.85, zorder=4)
+    limite(ax, mun, lw=0.5)
+    jan.boundary.plot(ax=ax, color=C["tinta"], lw=0.7, zorder=7)
+    jx0, jy0, jx1, jy1 = jan.total_bounds
+    ax.set_xlim(jx0, jx1)
+    ax.set_ylim(jy0, jy1)
+    ax.text(0.20, 0.80, "rio Uruguai", transform=ax.transAxes, rotation=37, ha="center", va="center", fontsize=E.TAM_TEXTO - 2.5,
+            color=C["hidronimo"], zorder=8, path_effects=_halo(1.2))
+    return im, a[terra]
+
+
+def fig_11_2_painel(saida):
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+    import matplotlib.pyplot as plt
+    arq_b, arq_ag = G / "bairros.geojson", R / "vetor" / "hidrografia-area-agua_osm_atual_vetorial.gpkg"
+    for a_ in (_arq_lst("mediana"), _arq_lst(LST_EXTREMO), ARQ_JANELA_SGB, arq_b, arq_ag):
+        if not a_.exists():
+            raise FileNotFoundError(a_)
+    mun, jan = municipio(), ler(ARQ_JANELA_SGB)
+    camadas = (mun, jan, gpd.clip(ler(arq_ag), jan), gpd.clip(ler(arq_b), jan))
+    lo, hi = LST_ESCALA_C
+    limites = list(range(lo, hi + 1, LST_PASSO_C))
+    cmap = ListedColormap(plt.get_cmap("inferno")(np.linspace(0.12, 0.92, len(limites) - 1)))  # a mesma das cenas individuais
+    norm = BoundaryNorm(limites, len(limites) - 1)
+
+    fig, axd = E.nova_figura(9, mosaico=[["a", "b"], ["c", "l"]], height_ratios=[6.0, 1.75])
+    im, va = _mapa_lst(axd["a"], "mediana", camadas, cmap, norm)
+    _, vb = _mapa_lst(axd["b"], LST_EXTREMO, camadas, cmap, norm)
+    fora = {k: int(((v < lo) | (v > hi)).sum()) for k, v in (("mediana", va), (LST_EXTREMO, vb))}
+    if any(fora.values()):
+        logging.getLogger("figuras_livro").warning("11.2 painel: pixels fora da escala fixa %s", fora)
+    d = LST_EXTREMO
+    axd["a"].set_title(f"(a) Padrão: mediana de verão, 2013–2026 (62 cenas) · mediana da terra {E.num(float(np.median(va)), 1)} °C",
+                       loc="left", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"], pad=3)
+    axd["b"].set_title(f"(b) Dia extremo: {d[8:10]}/{d[5:7]}/{d[:4]}, máxima do ar {E.num(LST_EXTREMO_TMAX_AR_C, 1)} °C · "
+                       f"mediana da terra {E.num(float(np.median(vb)), 1)} °C", loc="left", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"], pad=3)
+    for k in ("a", "b"):
+        n_txt = len(axd[k].texts)
+        E.barra_escala(axd[k], 2, pos=(0.05, 0.06))
+        E.seta_norte(axd[k], pos=(0.93, 0.86))
+        if k == "b":
+            E.nota_crs(axd[k])
+        for t in axd[k].texts[n_txt:]:
+            t.set_path_effects(_halo(1.4))
+
+    axd["c"].axis("off")
+    cax = axd["c"].inset_axes([0.04, 0.50, 0.92, 0.16])
+    cb = fig.colorbar(im, cax=cax, orientation="horizontal", ticks=limites, spacing="uniform")
+    cb.ax.tick_params(labelsize=E.TAM_TEXTO - 1.5, length=2, width=0.4, colors=C["tinta"])
+    cb.outline.set_linewidth(0.4)
+    cb.outline.set_edgecolor(C["base"])
+    cax.set_title(f"Temperatura da superfície (°C), escala fixa {lo}–{hi} °C igual nos dois mapas", fontsize=E.TAM_TEXTO - 1.5,
+                  color=C["tinta"], loc="left", pad=3)
+    leg = [Patch(facecolor="#b9c3cc", label="água (OpenStreetMap), excluída do mapa e da escala"),
+           Patch(facecolor=VIZINHO, edgecolor=C["base"], lw=0.3, label="fora do município (sem LST)"),
+           Line2D([], [], color=C["tinta"], lw=0.7, label="recorte: área urbana mapeada pelo SGB (71,4 km²)"),
+           Line2D([], [], color=C["tinta"], lw=0.5, ls="--", label="limite municipal"),
+           Line2D([], [], color=C["tinta2"], lw=0.35, label="bairros (IBGE, 2022)")]
+    axd["l"].axis("off")
+    axd["l"].legend(handles=leg, loc="center left", fontsize=E.TAM_TEXTO - 2.5, handlelength=1.4, frameon=False, borderaxespad=0)
+    E.rodape(fig, "Fonte: USGS, Landsat 8/9 C2 L2 (30 m), 62 cenas de verão e cena de 23/01/2016; ar: BR-DWGD; SGB (2023); "
+                  "© OpenStreetMap; IBGE. Superfície, não ar.")
+    return fig, {"produto": [_arq_lst("mediana"), _arq_lst(LST_EXTREMO), ARQ_JANELA_SGB, arq_ag, arq_b, P / "clima_br-dwgd_1961-2025_diario.csv"],
+                 "fonte": ("USGS, Landsat 8 e 9 Collection 2 Level-2 (banda térmica, 30 m), via Microsoft Planetary Computer: (a) mediana por pixel "
+                           "de 62 cenas de verão de dez./2013 a mar./2026; (b) cena LC08_L2SP_225081_20160123_02_T1; máxima do ar do dia: "
+                           "BR-DWGD v3.2.4 (Xavier et al., 2022), pixel urbano; SGB (2023), janela da área urbana; © OpenStreetMap (ODbL); IBGE, bairros 2022"),
+                 "ativos": "CA09 (livre); CA22 (livre); CA19 (livre); TB36 (livre); TB09 (livre); TB02 (livre); TB01 (livre)",
+                 "nota": f"mediana da terra: (a) {np.median(va):.1f} °C, (b) {np.median(vb):.1f} °C; pixels fora da escala: {fora}"}

@@ -944,6 +944,9 @@ def fig_12_3(saida):
 
 
 # ---------------------------------------------------------------- execução
+MODO_GERADA = "gerada por script (scripts/figuras_livro)"
+MODO_APOIO = "gerada por script (scripts/figuras_livro); material de apoio, fora da encomenda do livro"
+
 FIGURAS = [
     ("fig_1-1_localizacao", "1", "1.1", M.fig_1_1),
     ("fig_1-2_relevo-hipsometria", "1", "1.2", M.fig_1_2),
@@ -977,11 +980,13 @@ FIGURAS = [
     ("fig_10-2_spi-decretos-estiagem", "10", "10.2", fig_10_2),
     ("fig_10-3_dias-secos-consecutivos", "10", "10.3", fig_10_3),
     ("fig_11-1_dias-maxima-35", "11", "11.1", fig_11_1),
-    # 11.2 (rodada A29): uma cena por janela do estudo da LST e a composição mediana, na mesma escala fixa
-    ("fig_11-2a_calor-superficie_2016-01-23", "11", "11.2", functools.partial(M.fig_11_2, alvo="2016-01-23")),
-    ("fig_11-2b_calor-superficie_2022-01-07", "11", "11.2", functools.partial(M.fig_11_2, alvo="2022-01-07")),
-    ("fig_11-2c_calor-superficie_2026-01-02", "11", "11.2", functools.partial(M.fig_11_2, alvo="2026-01-02")),
-    ("fig_11-2d_calor-superficie_mediana-verao-2013-2026", "11", "11.2", functools.partial(M.fig_11_2, alvo="mediana")),
+    # 11.2 (rodada A31): a figura da encomenda é o painel padrão × dia extremo; as cenas individuais da rodada A29 ficam
+    # como material de apoio, fora da encomenda (o 5º campo é o modo gravado no CSV de controle)
+    ("fig_11-2_calor-superficie-urbano", "11", "11.2", M.fig_11_2_painel),
+    ("fig_11-2a_calor-superficie_2016-01-23", "11", "11.2", functools.partial(M.fig_11_2, alvo="2016-01-23"), MODO_APOIO),
+    ("fig_11-2b_calor-superficie_2022-01-07", "11", "11.2", functools.partial(M.fig_11_2, alvo="2022-01-07"), MODO_APOIO),
+    ("fig_11-2c_calor-superficie_2026-01-02", "11", "11.2", functools.partial(M.fig_11_2, alvo="2026-01-02"), MODO_APOIO),
+    ("fig_11-2d_calor-superficie_mediana-verao-2013-2026", "11", "11.2", functools.partial(M.fig_11_2, alvo="mediana"), MODO_APOIO),
     ("fig_11-3_focos-queimada", "11", "11.3", fig_11_3),
     ("fig_12-1_tendencia-dias-quentes", "12", "12.1", fig_12_1),
     ("fig_12-2_tendencia-maxima-rio", "12", "12.2", fig_12_2),
@@ -999,7 +1004,7 @@ def main() -> None:
     a = ap.parse_args()
     hoje = date.today().isoformat()
     linhas, pendentes = [], []
-    for nome, cap, item, fn in FIGURAS:
+    for nome, cap, item, fn, *modo in FIGURAS:
         if a.so and not any(nome.startswith(s) for s in a.so):
             continue
         try:
@@ -1008,7 +1013,7 @@ def main() -> None:
             linhas.append({"arquivo": f"{nome}.png; {nome}.pdf", "capitulo": cap, "item": item,
                            "produto_origem": "; ".join(rel(p) for p in meta["produto"]),
                            "data_geracao": hoje, "fonte_a_citar": meta["fonte"], "ativos_registro": meta["ativos"],
-                           "modo": "gerada por script (scripts/figuras_livro)"})
+                           "modo": modo[0] if modo else MODO_GERADA})
             logger.info("ok %s", nome)
         except Pendente as p:
             pendentes.append({"item": item, "nome": nome, "motivo": str(p)})
