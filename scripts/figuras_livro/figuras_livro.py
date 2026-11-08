@@ -976,6 +976,7 @@ FIGURAS = [
     ("fig_8-3_saneamento-snis-sinisa", "8", "8.3", fig_8_3),
     ("fig_8-4_malha-viaria-equipamentos", "8", "8.4", M.fig_8_4),
     ("fig_9-1_manchas-sgb-quatro-cotas", "9", "9.1", M.fig_9_1),
+    ("fig_9-3_comparacao-delimitacoes", "9", "9.3", M.fig_9_3),
     ("fig_10-1_spi12", "10", "10.1", fig_10_1),
     ("fig_10-2_spi-decretos-estiagem", "10", "10.2", fig_10_2),
     ("fig_10-3_dias-secos-consecutivos", "10", "10.3", fig_10_3),

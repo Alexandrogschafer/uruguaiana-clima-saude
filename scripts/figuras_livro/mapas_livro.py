@@ -764,6 +764,178 @@ def fig_9_1(saida):
                  "ativos": "IN01 (livre); TB02 (livre); TB09 (livre)"}
 
 
+# ---------------------------------------------------------------- 9.3 comparação das delimitações (rodada A32)
+# Pequenos mapas lado a lado, um por fonte, na mesma extensão, na mesma escala e com a mesma base (bairros e água), mais
+# um quadro-síntese com os quatro contornos. Substitui a figura candidata F3167 (todos os contornos num mapa só, quadro
+# largo demais). Lê os arquivos brutos registrados como livres (RD03, RD04, IN17, IN01); o PNG do IN16 não é usado.
+# Extensão: envoltória das quatro delimitações (lado brasileiro) dentro da janela da área urbana do SGB (TB36), com
+# folga de DELIM_FOLGA. A FEPAM e a mancha seguem os arroios até as bordas da janela, então a envoltória coincide com a
+# janela: o quadro é a janela mais a folga, e a janela é desenhada.
+DELIM_FOLGA = 0.015  # fração da largura/altura da envoltória
+DELIM_COTA_CM = 1252
+# cor, tracejado e espessura de cada fonte: as mesmas do projeto de conferência do QGIS (rodada A24). Na síntese, o
+# tracejado separa as fontes também para quem não distingue as cores.
+DELIM_ESTILO = {
+    "sgb_setorizacao": ("#d95f02", "-", 1.0),
+    "ibge_risco": ("#1b7837", (0, (4, 1.6)), 0.9),
+    "fepam": ("#c51b7d", (0, (5, 1.4, 1, 1.4)), 0.8),
+    "mancha": ("#54278f", (0, (1, 0.9)), 0.9),
+}
+
+
+def _delimitacoes(mun) -> tuple[dict, list[Path]]:
+    """As quatro delimitações no CRS de trabalho, sem recorte (o recorte é feito no desenho); rótulos S1–S4 e A1–A3."""
+    import re
+    cod = str(mun["codarea"].iloc[0])[:7]
+    arq_s = R / "vetor" / "relatorio-setorizacao-risco_sgb_2014_02-sig-uruguaiana-rs-risco.zip"
+    arq_a = R / "vetor" / "populacao-areas-de-risco_ibge_2018_bater.zip"
+    arq_f = R / "vetor" / "area-diretamente-atingida_fepam_2024-05_vetorial.zip"
+    arq_c = G / "cotas-inundacao.geojson"
+    for a_ in (arq_s, arq_a, arq_f, arq_c):
+        if not a_.exists():
+            raise FileNotFoundError(a_)
+    lim = mun.union_all()
+    caixa = tuple(mun.to_crs("EPSG:4326").total_bounds)  # leitura só em torno do município (o arquivo da FEPAM é estadual)
+
+    def preparar(g, prefixo=None, campo=None):
+        g = g.to_crs(CRS).copy()  # fontes em graus: reprojetar antes de recortar e medir
+        g["geometry"] = g.geometry.buffer(0)
+        if not g.intersects(lim).any():
+            raise ValueError("delimitação sem feição dentro do município")
+        if prefixo:  # rótulo curto pelo número da própria fonte (últimos dígitos), como no estudo: S1–S4, A1–A3
+            g = g.sort_values(campo)
+            g["rotulo"] = [prefixo + str(int(re.findall(r"\d+", str(v))[-1][-4:])) for v in g[campo]]
+        return g
+
+    seto = preparar(gpd.read_file(f"zip://{arq_s}!Shape/RS_UR_SR_CPRM.shp"), "S", "NUM_SETOR")
+    bater = gpd.read_file(f"zip://{arq_a}")
+    aris = preparar(bater[bater["GEO_MUN"].astype(str).str.startswith(cod)], "A", "GEO_BATER")
+    fep = gpd.read_file(f"zip://{arq_f}", bbox=caixa)
+    fep = preparar(fep[fep["cd_mun"].astype(str).str.startswith(cod)])
+    cotas = gpd.read_file(arq_c).to_crs(CRS)
+    mancha = gpd.GeoDataFrame(geometry=[cotas[cotas.cota_cm <= DELIM_COTA_CM].geometry.buffer(0).union_all()], crs=CRS)  # cumulativa
+    mancha = preparar(mancha)
+    d = {"sgb_setorizacao": seto, "ibge_risco": aris, "fepam": fep, "mancha": mancha}
+    return d, [arq_s, arq_a, arq_f, arq_c]
+
+
+def _linhas(ax, geoms, **kw):
+    """Linhas com ax.plot: o GeoPandas não aceita tracejado em tupla (offset, padrão)."""
+    pilha = list(geoms)
+    while pilha:
+        g = pilha.pop()
+        if g.is_empty:
+            continue
+        if hasattr(g, "geoms"):
+            pilha.extend(g.geoms)
+        elif g.geom_type in ("LineString", "LinearRing"):
+            x, y = g.xy
+            ax.plot(x, y, solid_capstyle="butt", dash_capstyle="butt", **kw)
+
+
+def fig_9_3(saida):
+    arq_b, arq_ag = G / "bairros.geojson", R / "vetor" / "hidrografia-area-agua_osm_atual_vetorial.gpkg"
+    for a_ in (ARQ_JANELA_SGB, arq_b, arq_ag):
+        if not a_.exists():
+            raise FileNotFoundError(a_)
+    mun, jan = municipio(), ler(ARQ_JANELA_SGB)
+    delim, arqs = _delimitacoes(mun)
+    # preenchimento = parte dentro do município e da janela; contorno = só a borda verdadeira da delimitação, sem as linhas
+    # de corte (o limite municipal no meio do rio e a borda da janela não são contorno de nenhuma fonte)
+    area_util = jan.union_all().intersection(mun.union_all())
+    na_jan, borda = {}, {}
+    for k, g in delim.items():
+        f = gpd.GeoDataFrame(g.drop(columns="geometry"), geometry=g.geometry.intersection(area_util), crs=CRS)
+        na_jan[k] = f[~f.is_empty]
+        borda[k] = [b.intersection(area_util) for b in g.geometry.boundary]
+    # extensão: envoltória das quatro delimitações dentro da janela, com folga pequena
+    x0, y0, x1, y1 = pd.concat([g.geometry for g in na_jan.values()]).total_bounds
+    fx, fy = (x1 - x0) * DELIM_FOLGA, (y1 - y0) * DELIM_FOLGA
+    x0, y0, x1, y1 = x0 - fx, y0 - fy, x1 + fx, y1 + fy
+    quadro = gpd.GeoSeries.from_xy([x0, x1], [y0, y1], crs=CRS).envelope.union_all().envelope
+    agua = gpd.clip(ler(arq_ag), quadro.buffer(500))
+    bairros = gpd.clip(ler(arq_b), quadro.buffer(500))
+    areas = {k: g.area.sum() / 1e6 for k, g in na_jan.items()}
+    n = {k: len(g) for k, g in na_jan.items()}
+
+    titulos = {
+        "sgb_setorizacao": f"(a) SGB — setorização de risco, 2014 · {n['sgb_setorizacao']} setores, {E.num(areas['sgb_setorizacao'], 1)} km²",
+        "ibge_risco": f"(b) IBGE — áreas de risco, 2018 · {n['ibge_risco']} áreas, {E.num(areas['ibge_risco'], 1)} km²",
+        "fepam": f"(c) FEPAM — área atingida, maio de 2024 · {E.num(areas['fepam'], 1)} km²",
+        "mancha": f"(d) SGB — mancha da cota de {E.milhar(DELIM_COTA_CM)} cm · {E.num(areas['mancha'], 1)} km²",
+    }
+    fig, axd = E.nova_figura(10, mosaico=[["sgb_setorizacao", "ibge_risco", "fepam"], ["mancha", "sintese", "leg"]])
+
+    def base(ax):
+        E.eixo_mapa(ax)
+        ax.set_facecolor(VIZINHO)  # fora do município (margem argentina)
+        gpd.clip(mun, quadro).plot(ax=ax, color=TERRA, edgecolor="none", zorder=0)
+        agua.plot(ax=ax, color="#b9c3cc", edgecolor="none", zorder=1)
+        bairros.boundary.plot(ax=ax, color=C["contexto"], lw=0.3, zorder=2)
+        limite(ax, mun, lw=0.45)
+        _linhas(ax, jan.boundary, color=C["tinta2"], lw=0.4, ls=(0, (1, 1)), zorder=9)
+        ax.set_xlim(x0, x1)
+        ax.set_ylim(y0, y1)
+        ax.text(0.20, 0.76, "rio Uruguai", transform=ax.transAxes, rotation=37, ha="center", va="center",
+                fontsize=E.TAM_TEXTO - 3, color=C["hidronimo"], zorder=8, path_effects=_halo(1.0))
+
+    for k, g in na_jan.items():
+        ax = axd[k]
+        base(ax)
+        cor, ls, lw = DELIM_ESTILO[k]
+        g.plot(ax=ax, facecolor=mcolors.to_rgba(cor, 0.30), edgecolor="none", zorder=4)
+        agua.plot(ax=ax, color="#b9c3cc", alpha=0.6, edgecolor="none", zorder=4.5)  # leito do rio por cima, translúcido
+        _linhas(ax, borda[k], color=cor, lw=lw, zorder=5)
+        if "rotulo" in g:
+            for _, r in g.iterrows():
+                pt = r.geometry.representative_point()
+                ax.text(pt.x, pt.y, r.rotulo, ha="center", va="center", fontsize=E.TAM_TEXTO - 2, fontweight="bold",
+                        color=cor, zorder=7, path_effects=_halo(1.4))
+        ax.set_title(titulos[k], loc="left", fontsize=E.TAM_TEXTO - 2.5, color=C["tinta"], pad=2)
+    ax = axd["sintese"]
+    base(ax)
+    for k in ("mancha", "fepam", "ibge_risco", "sgb_setorizacao"):  # a menor por cima
+        cor, ls, lw = DELIM_ESTILO[k]
+        _linhas(ax, borda[k], color=cor, lw=lw, ls=ls, zorder=5)
+    ax.set_title("(e) Síntese: os quatro contornos sobrepostos", loc="left", fontsize=E.TAM_TEXTO - 2.5, color=C["tinta"], pad=2)
+    for k in ("sgb_setorizacao", "ibge_risco", "fepam", "mancha", "sintese"):
+        a = axd[k]
+        n_txt = len(a.texts)
+        E.barra_escala(a, 2, pos=(0.66, 0.06))  # canto sudeste: fora dos contornos em todos os mapas
+        E.seta_norte(a, pos=(0.05, 0.93))  # sobre a margem argentina, sem contorno
+        for t in a.texts[n_txt:]:
+            t.set_path_effects(_halo(1.2))
+            t.set_fontsize(min(t.get_fontsize(), E.TAM_TEXTO - 2.5))
+
+    rot = {"sgb_setorizacao": "SGB — setorização de risco (2014),\nsetores S1–S4",
+           "ibge_risco": "IBGE — áreas de risco (BATER, 2018),\náreas A1–A3",
+           "fepam": "FEPAM — área diretamente atingida\n(maio de 2024)",
+           "mancha": f"SGB (2023) — mancha da cota de\n{E.milhar(DELIM_COTA_CM)} cm (cumulativa)"}
+    leg = [Line2D([], [], color=DELIM_ESTILO[k][0], ls=DELIM_ESTILO[k][1], lw=DELIM_ESTILO[k][2] + 0.2, label=rot[k]) for k in rot]
+    leg += [Line2D([], [], color=C["contexto"], lw=0.5, label="bairros (IBGE, 2022)"),
+            Patch(facecolor="#b9c3cc", label="água (OpenStreetMap)"),
+            Patch(facecolor=VIZINHO, edgecolor=C["base"], lw=0.3, label="fora do município"),
+            Line2D([], [], color=C["tinta"], lw=0.5, ls="--", label="limite municipal"),
+            Line2D([], [], color=C["tinta2"], lw=0.5, ls=(0, (1, 1)), label="janela da área urbana (SGB)")]
+    al = axd["leg"]
+    al.axis("off")
+    al.legend(handles=leg, loc="upper left", fontsize=E.TAM_TEXTO - 2.5, handlelength=2.2, frameon=False, borderaxespad=0,
+              labelspacing=0.45)
+    al.text(0.0, 0.0, "Mesma extensão e escala nos cinco mapas.\nÁreas: parte de cada delimitação dentro\n"
+                      "do município e da janela.\nSIRGAS 2000 / UTM 21S (EPSG:31981)",
+            transform=al.transAxes, ha="left", va="bottom", fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"])
+    E.rodape(fig, "Fonte: SGB (2014, setorização; 2023, manchas por cota); IBGE (2018, áreas de risco; 2022, bairros); "
+                  "FEPAM (2024); © OpenStreetMap (ODbL).")
+    return fig, {"produto": arqs + [ARQ_JANELA_SGB, arq_b, arq_ag],
+                 "fonte": ("Serviço Geológico do Brasil, Setorização de áreas de risco geológico — Uruguaiana (2014); IBGE, População em "
+                           "áreas de risco no Brasil (BATER, 2018); FEPAM-RS, área diretamente atingida nos eventos de maio de 2024; SGB (2023), "
+                           f"manchas de inundação por cota (cumulativa até {E.milhar(DELIM_COTA_CM)} cm) e janela da área urbana; IBGE, Censo 2022, "
+                           "bairros; © colaboradores do OpenStreetMap (ODbL)"),
+                 "ativos": "RD03 (livre); RD04 (livre); IN17 (livre); IN01 (livre); TB36 (livre); TB02 (livre); TB09 (livre); TB01 (livre)",
+                 "nota": "; ".join(f"{k} {areas[k]:.2f} km² ({n[k]} feições)" for k in areas)
+                         + f"; quadro {(x1 - x0) / 1000:.2f} × {(y1 - y0) / 1000:.2f} km"}
+
+
 # ---------------------------------------------------------------- 11.2 temperatura da superfície (rodada A29)
 # Recorte: a janela retangular da área urbana que o SGB declara mapear (relatório de manchas de 2023, seção 2.3,
 # 71,4 km²), a mesma do estudo da água por satélite. Nada de buffer: o limite tem sentido declarado na legenda.
