@@ -762,3 +762,127 @@ def fig_9_1(saida):
     return fig, {"produto": [arq_c, arq_b, arq_ag],
                  "fonte": "SGB (2023), manchas de inundação de Uruguaiana por cota (camada vetorial oficial); IBGE, Censo 2022, bairros; © colaboradores do OpenStreetMap (ODbL)",
                  "ativos": "IN01 (livre); TB02 (livre); TB09 (livre)"}
+
+
+# ---------------------------------------------------------------- 11.2 temperatura da superfície (rodada A29)
+# Recorte: a janela retangular da área urbana que o SGB declara mapear (relatório de manchas de 2023, seção 2.3,
+# 71,4 km²), a mesma do estudo da água por satélite. Nada de buffer: o limite tem sentido declarado na legenda.
+# Máscara: a água do OpenStreetMap (TB09) sai do mapa e não entra na escala. Fora do município (margem argentina)
+# a LST não foi calculada e fica em cinza claro.
+# Escala: fixa, em °C, igual em todas as cenas e na composição. 25–60 °C cobre 100 % dos pixels de terra das quatro
+# imagens na janela (conferido na A29; a função avisa se algum pixel cair fora).
+ARQ_JANELA_SGB = P / "agua_observada_sentinel_area_urbana" / "area-urbana_sgb_2023_retangulo.gpkg"
+LST_ESCALA_C = (25, 60)
+LST_PASSO_C = 5
+# cenas do capítulo 11: uma por janela do estudo da LST (2014–2018, 2019–2023, 2024–2026), todas do conjunto principal
+# (≥ 95 % limpas, T1, órbita 225/081, rio abaixo do alerta), Landsat 8, início do verão, 13h43 UTC
+LST_CENAS = {"2016-01-23": "2014–2018", "2022-01-07": "2019–2023", "2026-01-02": "2024–2026"}
+ARQ_LST_MEDIANA = P / "lst" / "lst-mediana_landsat-c2l2-principal_verao-2013-2026_30m.tif"
+
+
+def _arq_lst(alvo: str) -> Path:
+    return ARQ_LST_MEDIANA if alvo == "mediana" else P / "lst" / f"lst_landsat-landsat8-c2l2_{alvo}_30m.tif"
+
+
+def fig_11_2(saida, alvo: str):
+    import json
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+    import matplotlib.pyplot as plt
+    arq = _arq_lst(alvo)
+    arq_b, arq_ag = G / "bairros.geojson", R / "vetor" / "hidrografia-area-agua_osm_atual_vetorial.gpkg"
+    for a_ in (arq, ARQ_JANELA_SGB, arq_b, arq_ag):
+        if not a_.exists():
+            raise FileNotFoundError(a_)
+    mun = municipio()
+    jan = ler(ARQ_JANELA_SGB)
+    jx0, jy0, jx1, jy1 = jan.total_bounds
+    agua = gpd.clip(ler(arq_ag), jan)  # só dentro do recorte
+    bairros = gpd.clip(ler(arq_b), jan)
+    with rasterio.open(arq) as src:
+        if str(src.crs) != CRS:
+            raise ValueError(f"raster fora do CRS de trabalho: {src.crs}")
+        a = src.read(1).astype("float64")
+        tr = src.transform
+    fora_jan = geometry_mask(jan.geometry, out_shape=a.shape, transform=tr)
+    na_agua = ~geometry_mask(agua.geometry, out_shape=a.shape, transform=tr)
+    terra = ~fora_jan & ~na_agua & np.isfinite(a)
+    v = a[terra]
+    lo, hi = LST_ESCALA_C
+    abaixo, acima = int((v < lo).sum()), int((v > hi).sum())
+    if abaixo or acima:
+        logging.getLogger("figuras_livro").warning("11.2 %s: %d px abaixo de %d °C e %d acima de %d °C (escala fixa)", alvo, abaixo, lo, acima, hi)
+    exib = np.where(terra, a, np.nan)
+    limites = list(range(lo, hi + 1, LST_PASSO_C))
+    cores = plt.get_cmap("inferno")(np.linspace(0.12, 0.92, len(limites) - 1))  # sequencial, perceptualmente uniforme
+    cmap, norm = ListedColormap(cores), BoundaryNorm(limites, len(limites) - 1)
+    ext = (tr.c, tr.c + tr.a * a.shape[1], tr.f + tr.e * a.shape[0], tr.f)
+
+    fig, axd = E.nova_figura(10, mosaico=[["m", "c"], ["m", "l"]], width_ratios=[4.4, 1.6], height_ratios=[1.15, 1])
+    ax = axd["m"]
+    E.eixo_mapa(ax)
+    ax.set_facecolor(VIZINHO)  # fora do município (margem argentina): sem LST
+    gpd.clip(mun, jan).plot(ax=ax, color=TERRA, edgecolor="none", zorder=0)
+    im = ax.imshow(exib, extent=ext, cmap=cmap, norm=norm, interpolation="none", zorder=2)
+    agua.plot(ax=ax, color="#b9c3cc", edgecolor="none", zorder=3)
+    bairros.boundary.plot(ax=ax, color="white", lw=0.45, alpha=0.85, zorder=4)
+    rot = gpd.GeoSeries(gpd.points_from_xy(bairros["rotulo_lon"], bairros["rotulo_lat"]), crs="EPSG:4326").to_crs(CRS) \
+        if {"rotulo_lon", "rotulo_lat"} <= set(bairros.columns) else bairros.geometry.representative_point()
+    dentro = rot.within(jan.union_all().buffer(-150))
+    nomes = [str(n) for n, d in zip(bairros["NM_BAIRRO"], dentro) if d]
+    pts = [(p.x, p.y) for p, d in zip(rot, dentro) if d]
+    m_por_pt = (jx1 - jx0) / (11.0 / 2.54 * 72)  # o mapa ocupa ~11 cm de largura
+    for nome, (x, y) in zip(nomes, posicoes_sem_colisao(nomes, pts, m_por_pt, 4.2)):
+        meia = len(nome) * 0.55 * 4.2 * m_por_pt / 2 + 60  # meia largura estimada do rótulo + folga (m)
+        x = min(max(x, jx0 + meia), jx1 - meia)  # o rótulo não passa da moldura
+        ax.text(x, y, nome, ha="center", va="center", fontsize=4.2, color=C["tinta"], zorder=6, path_effects=_halo(1.2))
+    limite(ax, mun, lw=0.6)
+    jan.boundary.plot(ax=ax, color=C["tinta"], lw=0.8, zorder=7)
+    ax.set_xlim(jx0, jx1)  # o quadro do mapa é o próprio recorte
+    ax.set_ylim(jy0, jy1)
+
+    axd["c"].axis("off")
+    cax = axd["c"].inset_axes([0.0, 0.04, 0.16, 0.92])
+    cb = fig.colorbar(im, cax=cax, ticks=limites, spacing="uniform")
+    cb.ax.tick_params(labelsize=E.TAM_TEXTO - 1.5, length=2, width=0.4, colors=C["tinta"])
+    cb.outline.set_linewidth(0.4)
+    cb.outline.set_edgecolor(C["base"])
+    cax.set_title(f"Temperatura da\nsuperfície (°C)", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"], loc="left", pad=4)
+    cax.text(2.4, 0.5, f"escala fixa\n{lo}–{hi} °C,\nigual em\ntodas as\ncenas", transform=cax.transAxes, ha="left", va="center",
+             fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"])
+    leg = [Patch(facecolor="#b9c3cc", label="água (OpenStreetMap):\nexcluída do mapa e da escala"),
+           Patch(facecolor=VIZINHO, edgecolor=C["base"], lw=0.3, label="fora do município (sem LST)"),
+           Line2D([], [], color=C["tinta"], lw=0.8, label="recorte: área urbana\nmapeada pelo SGB (71,4 km²)"),
+           Line2D([], [], color=C["tinta"], lw=0.6, ls="--", label="limite municipal"),
+           Line2D([], [], color=C["tinta2"], lw=0.45, label="bairros (IBGE, 2022)")]
+    axd["l"].axis("off")
+    axd["l"].legend(handles=leg, loc="upper left", fontsize=E.TAM_TEXTO - 2.5, handlelength=1.4, frameon=False, borderaxespad=0)
+    n_txt = len(ax.texts)
+    E.barra_escala(ax, 2, pos=(0.04, 0.05))
+    E.seta_norte(ax, pos=(0.95, 0.88))
+    E.nota_crs(ax)
+    for t in ax.texts[n_txt:]:  # números da escala e CRS legíveis sobre o raster
+        t.set_path_effects(_halo(1.6))
+
+    if alvo == "mediana":
+        titulo = "mediana de verão 2013–2026 (62 cenas do conjunto principal)"
+        fonte = ("USGS, Landsat 8 e 9 Collection 2 Level-2 (banda térmica, 30 m), mediana por pixel de 62 cenas de verão de dez./2013 a "
+                 "mar./2026, via Microsoft Planetary Computer; SGB (2023), janela da área urbana; © OpenStreetMap (ODbL); IBGE, bairros 2022")
+        curta = "Fonte: USGS, Landsat 8/9 C2 L2, mediana de 62 cenas de verão 2013–2026 (30 m); SGB (2023); © OpenStreetMap; IBGE."
+        ativos = "CA09 (livre); TB36 (livre); TB09 (livre); TB02 (livre); TB01 (livre)"
+    else:
+        meta = json.loads(arq.with_suffix(".json").read_text(encoding="utf-8"))
+        hora = str(meta.get("data", ""))[11:16]
+        titulo = f"cena de {alvo[8:10]}/{alvo[5:7]}/{alvo[:4]}, {hora.replace(':', 'h')} UTC (janela {LST_CENAS[alvo]})"
+        fonte = (f"USGS, Landsat 8 Collection 2 Level-2, cena {meta.get('cena', '')} (banda térmica ST_B10, 30 m), via Microsoft "
+                 "Planetary Computer; SGB (2023), janela da área urbana; © OpenStreetMap (ODbL); IBGE, bairros 2022")
+        curta = f"Fonte: USGS, Landsat 8 C2 L2, cena de {alvo[8:10]}/{alvo[5:7]}/{alvo[:4]} (30 m); SGB (2023); © OpenStreetMap; IBGE."
+        ativos = "CA22 (livre); TB36 (livre); TB09 (livre); TB02 (livre); TB01 (livre)"
+    ax.text(0.015, 0.985, titulo, transform=ax.transAxes, ha="left", va="top", fontsize=E.TAM_TEXTO - 1, color=C["tinta"],
+            zorder=21, path_effects=_halo(1.6))
+    E.rodape(fig, curta + " Temperatura da superfície, não do ar.")
+    dist = {"p5": float(np.percentile(v, 5)), "mediana": float(np.median(v)), "p95": float(np.percentile(v, 95))}
+    return fig, {"produto": [arq, ARQ_JANELA_SGB, arq_ag, arq_b],
+                 "fonte": fonte,
+                 "ativos": ativos,
+                 "nota": f"terra na janela: p5 {dist['p5']:.1f}, mediana {dist['mediana']:.1f}, p95 {dist['p95']:.1f} °C; "
+                         f"{abaixo + acima} px fora da escala fixa {lo}–{hi} °C"}
