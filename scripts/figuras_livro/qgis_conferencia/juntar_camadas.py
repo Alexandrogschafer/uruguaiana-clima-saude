@@ -1,6 +1,6 @@
 """Projeto do QGIS de conferência das figuras pendentes do livro (rodada A24), passo 1: junta as camadas.
 
-Lê, SOMENTE LEITURA, os arquivos dos ativos PD03, PD07, IN10, IN14, IN15, IN16, IN20 e IN23
+Lê, SOMENTE LEITURA, os arquivos dos ativos PD03, PD07, IN10, IN14, IN15, IN16, IN19, IN20 e IN23
 (config/paineis_ativos.csv) e as camadas de origem das tabelas, e grava UM .gpkg novo em EPSG:31981
 na pasta de destino (fora do git). Não toca em portal, painéis nem em projeto .qgz existente.
 
@@ -35,7 +35,7 @@ sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
 from recorte_municipio import carregar_area_estudo  # noqa: E402  referência única do recorte
 
 CRS = "EPSG:31981"  # SIRGAS 2000 / UTM 21S, padrão do projeto: área e sobreposição medidas em metros
-ATIVOS = ("PD03", "PD07", "IN10", "IN14", "IN15", "IN16", "IN20", "IN23")
+ATIVOS = ("PD03", "PD07", "IN10", "IN14", "IN15", "IN16", "IN19", "IN20", "IN23")  # IN19 desde a A25: pontos cinza da figura 9.2
 NOME_GPKG = "conferencia-livro_varias-fontes_2026-11-08_vetorial.gpkg"
 
 P = RAIZ / "data" / "processed"
@@ -133,6 +133,11 @@ def main() -> None:
     ret = gpd.read_file(ARQ["retangulo_sgb"]).to_crs(CRS)
     gravar(gpkg, "in23_retangulo_area_urbana_sgb", ret, reg)
     gravar(gpkg, "in20_curva_nivel_area_tabela", sem_geometria(pd.read_csv(ativos["IN20"]["arquivo"])), reg)
+    # IN19: água das cenas boas de radar 2017–2024 na área urbana = os pontos cinza ("já existentes") da figura 9.2
+    for cam in ("agua_total", "agua_ligada_ao_rio", "inundacao_em_terra"):
+        g = gpd.read_file(ativos["IN19"]["arquivo"], layer=cam).to_crs(CRS)
+        g["area_km2_geometria_inteira"] = g.area / 1e6
+        gravar(gpkg, f"in19_{cam}", g, reg)
 
     # ------------------------------------------------ 9.3 delimitações (IN14, IN15, IN16)
     cotas = gpd.read_file(ARQ["cotas"], layer="cotas_inundacao").to_crs(CRS)
@@ -207,7 +212,7 @@ def main() -> None:
     meta = {
         "produto": NOME_GPKG,
         "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "codigo_ibge": cod, "crs": CRS, "status": "apoio à conferência no QGIS (rodada A24)",
+        "codigo_ibge": cod, "crs": CRS, "status": "apoio à conferência no QGIS (rodadas A24 e A25)",
         "script": str(Path(__file__).relative_to(RAIZ)),
         "ativos": {k: {"nome": v["nome"], "arquivo": str(v["arquivo"].relative_to(RAIZ))} for k, v in ativos.items()},
         "camadas_de_origem": {k: str(v.relative_to(RAIZ)) for k, v in ARQ.items()},

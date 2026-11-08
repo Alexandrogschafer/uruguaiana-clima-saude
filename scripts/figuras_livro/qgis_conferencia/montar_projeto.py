@@ -166,6 +166,37 @@ for sg in g92.children():  # abre só na cena de maior nível (a do pico de outu
     if isinstance(sg, QgsLayerTreeGroup):
         sg.setItemVisibilityChecked(sg is ultima)
 
+# IN19 (A25): cenas boas de radar 2017–2024 na área urbana = os pontos cinza da figura 9.2. Uma camada filtrada na cena
+# de maior nível (troque a data no filtro para conferir outra) e a camada inteira, desligada, para a tabela de atributos.
+g19 = g92.addGroup("IN19 · cenas de radar 2017–2024 (pontos cinza da figura)")
+cam19 = vetor("in19_inundacao_em_terra", "x", g19, "x")  # só para achar a cena de maior nível
+d19, n19 = max(((f["data"], f["nivel_regua_cm"]) for f in cam19.getFeatures()), key=lambda t: t[1])
+p.removeMapLayer(cam19.id())
+f19 = f"\"data\" = '{d19}'"
+t19 = vetor("in19_inundacao_em_terra", f"IN19 · inundação em terra {d19} (régua {n19:.0f} cm)", g19,
+            "IN19 — água fora do leito ligada ao rio na cena de radar de maior nível de 2017–2024. Para outra cena, troque a data "
+            "no filtro (clique direito › Filtrar).", f19)
+preenchido(t19, "#ff7f00", "#ff7f00", "0.2", 150)
+l19 = vetor("in19_agua_ligada_ao_rio", f"IN19 · água ligada ao rio {d19}", g19, "IN19 — toda a água ligada ao leito principal.", f19)
+contorno(l19, "#00e5ff", "0.4")
+todas19 = vetor("in19_inundacao_em_terra", "IN19 · inundação em terra, todas as 49 cenas (tabela)", g19,
+                "IN19 — uma feição por cena de radar boa com inundação em terra (49 de 50). Use a tabela de atributos.", ligado=False)
+preenchido(todas19, "#ff7f00", "#ff7f00", "0.1", 40)
+tif19 = IMG / f"imagem-radar-vv-db_sentinel1-rtc_{d19}_10m.tif"
+if tif19.exists():
+    r = QgsRasterLayer(str(tif19), f"radar VV (dB) {d19}", "gdal")
+    assert r.isValid(), tif19
+    ren = QgsSingleBandGrayRenderer(r.dataProvider(), 1)
+    ce = QgsContrastEnhancement(r.dataProvider().dataType(1))
+    ce.setContrastEnhancementAlgorithm(QgsContrastEnhancement.StretchToMinimumMaximum)
+    ce.setMinimumValue(-25.0); ce.setMaximumValue(0.0)
+    ren.setContrastEnhancement(ce); r.setRenderer(ren)
+    p.addMapLayer(r, False); n = g19.addLayer(r); n.setItemVisibilityChecked(False)
+    nota(r, "Imagem de radar Sentinel-1 RTC, VV em dB (−25 a 0), da mesma cena. Já registrada no projeto v6. SOMENTE LEITURA.",
+         f"dados/imagens_sentinel/{tif19.name}")
+g19.setExpanded(False)
+g19.setItemVisibilityChecked(False)  # o tema 9.2 abre na cheia de outubro; ligue este subgrupo para comparar
+
 # ---------------------------------------------------------------- 9.3 comparação de delimitações (IN14, IN15, IN16)
 m1252 = vetor("in16_manchas_sgb_cumulativas", "IN16 · mancha SGB até 1.252 cm (cumulativa, no limite)", g93,
               "Mancha cumulativa (união das cotas ≤ 1.252 cm) recortada no limite municipal, como na figura.", "\"cota_cm\" = 1252")

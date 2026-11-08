@@ -93,6 +93,22 @@ TR_MISTO = "tempo de retorno segundo o relatório da fonte; * = atributo do serv
 NIVEIS_PRECISOS = ("1", "2")
 PARTES = ("cidade", "sede urbana de outro distrito", "rural")
 MUNICIPIO = "município"
+# rodada A25: nas tabelas gravadas (IN14, IN15), as manchas por cota levam este rótulo de recorte: a área e a contagem
+# são da mancha inteira do SGB, que cobre também a outra margem do rio. "município" segue como chave interna.
+RECORTE_MANCHA_INTEIRA = "mancha inteira, sem recorte no limite municipal"
+CORRECAO_RECORTE = [{"data": "2026-11-08", "rodada": "A25", "coluna": "recorte", "linhas": "cheia de 833, 952, 1205 e 1252 cm",
+                     "de": MUNICIPIO, "para": RECORTE_MANCHA_INTEIRA,
+                     "motivo": "a área publicada (area_km2) é a da mancha cumulativa inteira, sem recorte no limite municipal; "
+                               "o rótulo 'município' sugeria o contrário. Áreas, contagens e populações não mudaram."}]
+DEFINICAO_RECORTE = {MUNICIPIO: "polígono da fonte inteiro (setorização SGB, áreas de risco IBGE) ou recortado no limite municipal (FEPAM, 'no município')",
+                     PARTES[0]: "polígono cortado pelos setores de 2022 urbanos do distrito-sede",
+                     RECORTE_MANCHA_INTEIRA: "mancha cumulativa do SGB inteira, incluindo a parte fora do limite municipal (outra margem do rio); "
+                                             "a contagem de endereços não muda, porque o CNEFE só tem endereços do lado brasileiro"}
+
+
+def rotulo_de_recorte(t: pd.DataFrame) -> pd.Series:
+    """Rótulo de recorte para as tabelas gravadas: manchas por cota = mancha inteira (sem recorte)."""
+    return t.recorte.where(t.fonte_id != eo.CHEIAS, RECORTE_MANCHA_INTEIRA)
 N_BAIRROS_ROTULADOS = 5
 # cheias: um só matiz, da mais frequente (escura) à mais rara (clara)
 COR_CHEIAS = ["#3b1a6e", "#6a45a8", "#9b7dcb", "#c9b8e4"]
@@ -712,7 +728,8 @@ def main() -> None:
              "enderecos_borda_recuada", "enderecos_borda_avancada", "pct_enderecos_precisos", "chave"]]
     nota_base = (f"Endereços de domicílio particular (CNEFE) e população do Censo 2022; população por setor = população do setor repartida igualmente entre os seus endereços (estimativa); "
                  f"manchas por cota cumulativas. Fontes: SGB, IBGE, FEPAM e ANA; anos de referência das delimitações na tabela.")
-    gravar_sintese(b1.drop(columns="chave"), "sintese-delimitacoes-e-contagem_sgb-ibge-fepam-cnefe_2022_delimitacao", "Tabela 1 — Delimitações e contagem por endereços (2022)",
+    b1_saida = b1.assign(recorte=rotulo_de_recorte(b1))  # b1 segue com a chave interna
+    gravar_sintese(b1_saida.drop(columns="chave"), "sintese-delimitacoes-e-contagem_sgb-ibge-fepam-cnefe_2022_delimitacao", "Tabela 1 — Delimitações e contagem por endereços (2022)",
                    {"linha": ("Delimitação", None), "fonte": ("Fonte", None), "periodo_de_referencia": ("Ano de referência", None), "a_que_se_refere": ("A que se refere", None),
                     "tr_anos_documento": ("Tempo de retorno no documento (anos)", 1), "documento_e_pagina": ("Documento e página", None), "area_km2": ("Área (km²)", 2),
                     "enderecos": ("Endereços (2022)", 0), "pop_enderecos_setor": ("Pessoas (2022, por setor)", 0), "pop_enderecos_grade": ("Pessoas (pela grade)", 0), "pct_pop_municipio": ("% da população do município", 2),
@@ -724,16 +741,18 @@ def main() -> None:
                    "uma linha por delimitação: fonte, ano, a que se refere, área, endereços, população por setor e pela grade, % da população do município, sensibilidade da borda e coordenada precisa",
                    populacao_do_municipio=pop_mun, borda_m=b, definicao_de_cidade=definicao["cidade"], maxima_do_evento_datado=maxima_do_evento,
                    manchas_por_cota_no_documento=doc.attrs["arquivo"] if doc is not None else "transcrição ausente: campos vazios",
-                   ano_de_referencia="coluna numérica, vazia nas manchas por cota (o documento dá um período, não um ano por cota); periodo_de_referencia traz o período ou o ano, para leitura")
+                   ano_de_referencia="coluna numérica, vazia nas manchas por cota (o documento dá um período, não um ano por cota); periodo_de_referencia traz o período ou o ano, para leitura",
+                   correcoes=CORRECAO_RECORTE, definicao_do_recorte=DEFINICAO_RECORTE)
 
     # ---- tabela 2: três métodos sobre os mesmos polígonos
-    gravar_sintese(b2[["linha", "fonte", "recorte", "area_km2", "pop_area_setor", "pop_uso_solo", "pop_enderecos_setor", "razao_area_sobre_enderecos", "razao_uso_solo_sobre_enderecos"]],
+    gravar_sintese(b2.assign(recorte=rotulo_de_recorte(b2))[["linha", "fonte", "recorte", "area_km2", "pop_area_setor", "pop_uso_solo", "pop_enderecos_setor", "razao_area_sobre_enderecos", "razao_uso_solo_sobre_enderecos"]],
                    "sintese-tres-metodos_sgb-ibge-fepam-cnefe_2022_delimitacao", "Tabela 2 — População de 2022 por três métodos sobre os mesmos polígonos",
                    {"linha": ("Delimitação", None), "fonte": ("Fonte", None), "pop_area_setor": ("Método por área do setor", 0), "pop_uso_solo": ("Método por uso do solo", 0),
                     "pop_enderecos_setor": ("Por endereços", 0), "razao_area_sobre_enderecos": ("Razão área/endereços", 2), "razao_uso_solo_sobre_enderecos": ("Razão uso do solo/endereços", 2)},
                    "Nota: população do Censo 2022 (IBGE). Método por área do setor: população do setor × fração da área do setor dentro do polígono. Método por uso do solo: o mesmo, com a fração da área urbanizada "
                    "(MapBiomas, 2024) do setor. Por endereços: população do setor repartida entre os endereços do CNEFE 2022 e somada nos endereços dentro do polígono. Manchas por cota cumulativas.",
-                   "população de 2022 pelos métodos por área do setor, por uso do solo e por endereços, e as razões para a contagem por endereços")
+                   "população de 2022 pelos métodos por área do setor, por uso do solo e por endereços, e as razões para a contagem por endereços",
+                   correcoes=CORRECAO_RECORTE, definicao_do_recorte=DEFINICAO_RECORTE)
 
     # ---- tabela 3: números publicados × contagem no mesmo polígono
     A = cont.set_index("cenario")
