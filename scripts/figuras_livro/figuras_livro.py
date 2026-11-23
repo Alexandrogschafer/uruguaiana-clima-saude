@@ -14,9 +14,11 @@ scripts/processamento/energia_continuidade_municipal.py). Os mapas
 (mapas_livro.py) leem as camadas que config/paineis_ativos.csv registra.
 Nenhum arquivo do portal ou dos painéis é alterado.
 
-Nenhuma figura usa ponto de endereço nem camada bloqueada ou dependente de
-conferência; a coluna ativos_registro do CSV de controle diz quais ativos
-do registro cada figura usa.
+Nenhuma figura usa ponto de endereço nem camada bloqueada. Camada dependente
+de conferência só entra por decisão registrada: a 9.2 (rodada A35) usa a série
+de água por satélite (IN19, IN23, IN32, IN33, "depende de conferência no QGIS")
+na versão corrigida. A coluna ativos_registro do CSV de controle diz quais
+ativos do registro cada figura usa e a situação de cada um.
 
 Uso:
     python scripts/figuras_livro/figuras_livro.py --saida <pasta> [--so fig_2-1 ...]
@@ -731,8 +733,82 @@ def fig_8_3(saida):
                  "ativos": "IF09 (livre)"}
 
 
+# ---------------------------------------------------------------- capítulo 9: água por satélite × nível da régua
+AGUA_CORRIGIDA = P / "agua_observada_sentinel_corrigida"
+CHEIA_OUT_2026 = ("2026-09-14", "2026-10-15")  # cenas da cheia de outubro de 2026 (da subida ao pico visto)
+
+
+def fig_9_2(saida):
+    """Curva nível × área da inundação em terra, na versão do livro (rodada A35): sem a ponte, sem a margem do rio
+    até a barranca cheia e sem a água sem ligação ao leito dentro do domínio (produto de
+    scripts/processamento/agua_observada_sentinel_correcao_ponte_margem.py)."""
+    arq_cenas = AGUA_CORRIGIDA / "componentes-da-inundacao-em-terra_sentinel_2016-2026_cena.csv"
+    arq_curva = AGUA_CORRIGIDA / "curva-nivel-x-area-corrigida_sentinel-ana_2016-2026_ponto.csv"
+    arq_eq = AGUA_CORRIGIDA / "nivel-equivalente-das-manchas-corrigido_sentinel-sgb_2016-2026_cota.csv"
+    for a in (arq_cenas, arq_curva, arq_eq):
+        if not a.exists():
+            raise Pendente(f"{rel(a)} ausente: rode scripts/processamento/agua_observada_sentinel_correcao_ponte_margem.py")
+    versao = "sem_ponte_e_margem"
+    cen = pd.read_csv(arq_cenas)
+    meta_c = json.loads(arq_cenas.with_suffix(".json").read_text(encoding="utf-8"))
+    folga = meta_c["argumentos"]["folga_margem_m"]
+    curva = pd.read_csv(arq_curva).query("versao == @versao")
+    sgb = pd.read_csv(arq_eq).query("versao == @versao and sensor == 'os dois'").sort_values("cota_cm")
+    y = f"{versao}_km2"
+    cheia = cen.data.between(*CHEIA_OUT_2026) & (cen.sensor == "sentinel1-rtc")
+    sens = {"sentinel1-rtc": ("radar", "radar (Sentinel-1)", "o", C["primaria"]), "sentinel2-l2a": ("óptico", "óptica (Sentinel-2)", "s", C["laranja"])}
+
+    fig, ax = E.nova_figura(10)
+    # referências: cotas de alerta e de inundação do SAH Uruguai (eixo x) e áreas das manchas do SGB (eixo y)
+    for x, rot in ((750, "alerta"), (850, "inundação")):
+        ax.axvline(x, color=C["base"], lw=0.6, ls=(0, (3, 2)), zorder=1)
+        ax.text(x + (-8 if rot == "alerta" else 8), 17.35, f"{rot}: {E.milhar(x)} cm", ha="right" if rot == "alerta" else "left", va="center",
+                fontsize=E.TAM_TEXTO - 2, color=C["tinta2"])
+    cotas = list(sgb.cota_cm)
+    for r in sgb.itertuples():
+        ax.axhline(r.mancha_em_terra_km2, color=C["tinta2"], lw=0.7, ls=(0, (6, 2)), zorder=1)
+        ax.plot(r.cota_cm, r.mancha_em_terra_km2, marker="D", ms=4, color=C["tinta"], zorder=4)
+        abaixo = r.cota_cm != cotas[-1] and r.cota_cm == cotas[-2]  # as duas manchas mais altas ficam a 0,5 km²: um rótulo acima, outro abaixo
+        ax.text(70, r.mancha_em_terra_km2 + (-0.15 if abaixo else 0.15), f"mancha do SGB de {E.milhar(r.cota_cm)} cm: {E.num(r.mancha_em_terra_km2)} km²",
+                ha="left", va="top" if abaixo else "bottom", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"], zorder=3)
+    # cenas e curvas crescentes por sensor
+    for sensor, (nome, rot, mk, cor) in sens.items():
+        t = cen[(cen.sensor == sensor) & ~cheia]
+        ax.scatter(t.nivel_regua_cm, t[y], s=10, marker=mk, facecolor=cor, edgecolor="white", lw=0.3, alpha=0.85, zorder=3, label=f"cena {rot}")
+        k = curva[curva.sensor == nome]
+        ax.plot(k.nivel_regua_cm, k.area_ajustada_km2, color=cor, lw=1.2, zorder=2, label=f"curva crescente, {nome}")
+    t = cen[cheia].sort_values("data")
+    ax.scatter(t.nivel_regua_cm, t[y], s=22, marker="o", facecolor=C["destaque"], edgecolor="white", lw=0.5, zorder=5,
+               label=f"cheia de outubro de 2026 (radar, {len(t)} cenas)")
+    pico = t.loc[t.nivel_regua_cm.idxmax()]
+    ax.annotate(f"15/10/2026: {E.milhar(round(pico.nivel_regua_cm))} cm,\n{E.num(pico[y], 2)} km²", (pico.nivel_regua_cm, pico[y]), xytext=(22, -40), textcoords="offset points",
+                ha="left", va="top", fontsize=E.TAM_TEXTO - 1, color=C["destaque"], fontweight="bold",
+                arrowprops=dict(arrowstyle="-", color=C["destaque"], lw=0.6, shrinkA=0, shrinkB=3), zorder=6)
+    ax.set_xlim(60, 1300)
+    ax.set_ylim(-0.3, 17.6)
+    ax.xaxis.set_major_formatter(FuncFormatter(E.milhar))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: E.num(v, 0)))
+    ax.set_xlabel("Nível da régua no dia da cena (cm, estação 77150000)")
+    ax.set_ylabel("Inundação em terra (km²)")
+    h, l = ax.get_legend_handles_labels()
+    h.append(Line2D([], [], color=C["tinta2"], lw=0.7, ls=(0, (6, 2)), marker="D", ms=4, mfc=C["tinta"], mec=C["tinta"]))
+    l.append("mancha do SGB: área em terra (linha) e cota (◆)")
+    lg = ax.legend(h, l, loc="lower left", bbox_to_anchor=(0.005, 0.045), fontsize=E.TAM_TEXTO - 1.5, title_fontsize=E.TAM_TEXTO - 1.5,
+                   title=("Área de inundação em terra: água ligada ao rio, fora do\nleito de rio baixo (30/04/2020, 91 cm) e da margem do rio\n"
+                          f"até a barranca cheia (OSM + {folga:g} m), sem a ponte internacional;\njanela urbana do SGB, lado brasileiro."),
+                   alignment="left", frameon=True, facecolor="white", edgecolor="none", framealpha=0.92)
+    lg.set_zorder(7)
+    E.rodape(fig, "Fonte: Copernicus Sentinel-1 e -2 (Planetary Computer); ANA, estação 77150000; SGB (2023), manchas por cota e SAH Uruguai; OSM (ODbL).")
+    return fig, {"produto": [arq_cenas, arq_curva, arq_eq],
+                 "fonte": ("Copernicus Sentinel-1 RTC e Sentinel-2 L2A, via Microsoft Planetary Computer: inundação em terra de 115 cenas (2016–2026) na janela urbana do SGB, "
+                           f"lado brasileiro, sem o leito de rio baixo (30/04/2020, 91 cm), sem a margem do rio até a barranca cheia (rio no OpenStreetMap + {folga:g} m) e sem a ponte internacional; "
+                           "ANA, estação fluviométrica 77150000 (nível da régua); SGB (2023), manchas de inundação por cota e cotas do SAH Uruguai; © OpenStreetMap (ODbL)"),
+                 "ativos": ("IN19, IN32, IN33, IN23 (depende de conferência no QGIS; via a série corrigida das rodadas A33/A35); "
+                            "IN01 (livre); IN04 (livre)")}
+
+
 # ---------------------------------------------------------------- capítulo 10
-FAIXAS_SPI = [(-1.5, -1.0, "seca moderada", "#FDE7B0"), (-2.0, -1.5, "seca severa", "#F7C3A3"),
+FAIXAS_SPI =[(-1.5, -1.0, "seca moderada", "#FDE7B0"), (-2.0, -1.5, "seca severa", "#F7C3A3"),
               (-3.5, -2.0, "seca extrema", "#EBA3A6")]
 
 
@@ -976,6 +1052,7 @@ FIGURAS = [
     ("fig_8-3_saneamento-snis-sinisa", "8", "8.3", fig_8_3),
     ("fig_8-4_malha-viaria-equipamentos", "8", "8.4", M.fig_8_4),
     ("fig_9-1_manchas-sgb-quatro-cotas", "9", "9.1", M.fig_9_1),
+    ("fig_9-2_agua-satelite-x-nivel", "9", "9.2", fig_9_2),
     ("fig_9-3_comparacao-delimitacoes", "9", "9.3", M.fig_9_3),
     ("fig_10-1_spi12", "10", "10.1", fig_10_1),
     ("fig_10-2_spi-decretos-estiagem", "10", "10.2", fig_10_2),

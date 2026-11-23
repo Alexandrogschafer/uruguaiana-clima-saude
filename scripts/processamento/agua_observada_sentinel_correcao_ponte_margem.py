@@ -17,12 +17,19 @@ pasta própria, ao lado, para comparação.
        aterro = acessos rodoviário (highway=trunk) e ferroviário (railway=*) a até
                 --alcance-aterro-m da cabeceira brasileira ± --meia-largura-aterro-m
        margem do rio em barranca cheia = polígono do rio Uruguai no OSM
-                (relação 1101792, water=river) menos o leito de referência;
-                conferido contra a água das cenas de radar com o rio entre a cota de
-                alerta (750 cm) e a de inundação (850 cm) do SAH Uruguai (SGB 2023)
-  C1 por cena: a inundação em terra gravada, partida em ponte, aterro, margem do rio e
-     o resto (as quatro somam a área gravada); a área que perderia a ligação com o leito
-     se a ponte saísse; a área dos polígonos gravados fora do domínio (lado argentino)
+                (relação 1101792, water=river) alargado em --folga-margem-m (15 m,
+                rodada A35: absorve a imprecisão do traçado, que deixava uma franja de
+                1 a 3 pixels no "resto") menos o leito de referência; conferido contra
+                a água das cenas de radar com o rio entre a cota de alerta (750 cm) e a
+                de inundação (850 cm) do SAH Uruguai (SGB 2023)
+       ligação no domínio (rodada A35): a água só conta como ligada ao rio se tocar o
+                leito dentro do domínio. Na cena de 29/07/2026 um grupo de 0,80 km²
+                se ligava por uma linha de pixels na borda da grade, fora do domínio,
+                a uma lagoa do leito de referência, e não ao rio
+  C1 por cena: a inundação em terra gravada, partida em sem ligação no domínio, ponte,
+     aterro, margem do rio e o resto (as cinco somam a área gravada); o efeito da folga
+     da margem; a área que perderia a ligação com o leito se a ponte saísse; a área dos
+     polígonos gravados fora do domínio (lado argentino)
   C2 resumo por sensor: mediana e máximo da ponte+aterro e da margem (km² e %)
   C3 curva nível × área (regressão isotônica, a mesma das rodadas anteriores) nas três
      versões: original, sem ponte, sem ponte e sem margem
@@ -70,7 +77,7 @@ import exposicao_inundacao_enderecos as ee  # noqa: E402
 logger = logging.getLogger(__name__)
 
 SCRIPT = "scripts/processamento/agua_observada_sentinel_correcao_ponte_margem.py"
-MOTIVO = "rodada A33: tirar da inundação em terra a ponte internacional e separar a margem do rio"
+MOTIVO = "rodadas A33 e A35: tirar da inundação em terra a ponte internacional, a margem do rio e a água sem ligação no domínio"
 PROC = c.RAIZ / "data" / "processed" / "agua_observada_sentinel_corrigida"
 RES, RADAR, OPTICO = au.RES, au.RADAR, au.OPTICO
 PX_KM2 = RES * RES / 1e6
@@ -90,8 +97,8 @@ ARQ_HIDRO = c.RAW / "vetor" / "hidrografia-area-agua_osm_atual_vetorial.gpkg"
 ARQ_C4_GRAVADO = ch.PROC / "curva-nivel-x-area-antes-e-depois_sentinel-ana_2016-2026_ponto.csv"
 ARQ_EQ_GRAVADO = ch.PROC / "nivel-equivalente-das-manchas-antes-e-depois_sentinel-sgb_2016-2026_cota.csv"
 COTA_ALERTA_CM, COTA_INUNDACAO_CM = 750.0, 850.0  # SGB, SAH Uruguai 2023, tabela 2 (Uruguaiana)
-VERSOES = {"original": "inundação em terra como gravada", "sem_ponte": "sem a ponte e o aterro",
-           "sem_ponte_e_margem": "sem a ponte, o aterro e a margem do rio"}
+VERSOES = {"original": "inundação em terra como gravada", "sem_ponte": "sem a ponte e o aterro (e sem a água sem ligação no domínio)",
+           "sem_ponte_e_margem": "sem a ponte, o aterro e a margem do rio (e sem a água sem ligação no domínio): a versão do livro"}
 
 FONTES = ["Microsoft Planetary Computer — coleções sentinel-1-rtc e sentinel-2-l2a (dados Copernicus Sentinel), via as rodadas anteriores da série",
           "OpenStreetMap — extrato regional do Geofabrik (Região Sul, 2026-10-20T20:23:47Z): ponte, acessos e rio (© contribuidores do OpenStreetMap, ODbL)",
@@ -100,6 +107,7 @@ FONTES = ["Microsoft Planetary Computer — coleções sentinel-1-rtc e sentinel
 LIMITACOES = ["a ponte e o aterro vêm do OSM: erro de posição de alguns metros, absorvido pela meia-largura",
               "a margem em barranca cheia é o polígono do rio no OSM (traçado sobre imagem de data e nível não informados); conferido contra o radar a 750–850 cm",
               "a partição é por máscara: a água que só se ligava ao leito pela ponte continua contada no resto (medida à parte, em desconectada_sem_ponte_km2)",
+              "o leito de referência inclui lagoas e açudes do dia de rio baixo: a ligação ao leito não é ligação só ao rio (efeito medido na rodada A35, não aplicado)",
               "só a definição A1 (água ligada ao rio fora do leito) é corrigida; A2 não",
               "a mancha de 1.053 cm (extraída de figura, fora do repositório) não entra"]
 AVISOS: list[str] = []
@@ -144,7 +152,11 @@ def grade_da_serie() -> dict:
     limite = c.carregar_area_estudo().to_crs(c.CRS_PADRAO).union_all()  # lado brasileiro: o limite municipal (no meio do rio)
     dom = cna.rasterizar(urbano, forma, tr) & cna.rasterizar(limite, forma, tr)
     leito_geom = gpd.read_file(ARQ_REF, layer="leito_de_referencia_comum").geometry.union_all()
-    return {"urbano": urbano, "forma": forma, "tr": tr, "dom": dom, "leito": cna.rasterizar(leito_geom, forma, tr), "leito_geom": leito_geom,
+    leito = cna.rasterizar(leito_geom, forma, tr)
+    rot, n = ndimage.label(leito, structure=ao.VIZINHOS_8)
+    tam = np.bincount(rot.ravel())
+    tam[0] = 0
+    return {"rio_do_leito": rot == int(tam.argmax()), "urbano": urbano, "forma": forma, "tr": tr, "dom": dom, "leito": leito, "leito_geom": leito_geom,
             "grade": {"transform": tr, "width": w, "height": h}, "ext": (gx0, gx0 + w * RES, gy1 - h * RES, gy1)}
 
 
@@ -183,8 +195,10 @@ def mascaras(g: dict) -> dict:
     m_ponte = cna.rasterizar(geo_ponte, g["forma"], g["tr"])
     m_aterro = cna.rasterizar(geo_aterro, g["forma"], g["tr"]) & ~m_ponte
     m_rio = cna.rasterizar(rio_geom, g["forma"], g["tr"])
-    m_margem = m_rio & ~g["leito"] & ~m_ponte & ~m_aterro
-    return {"ponte": m_ponte, "aterro": m_aterro, "margem": m_margem, "rio": m_rio, "eixo_ponte": eixo_ponte, "cabeceira": cabeceira,
+    m_rio_folga = cna.rasterizar(rio_geom.buffer(ARGS.folga_margem_m), g["forma"], g["tr"]) if ARGS.folga_margem_m > 0 else m_rio
+    m_margem = m_rio_folga & ~g["leito"] & ~m_ponte & ~m_aterro
+    m_margem_sem_folga = m_rio & ~g["leito"] & ~m_ponte & ~m_aterro
+    return {"ponte": m_ponte, "aterro": m_aterro, "margem": m_margem, "margem_sem_folga": m_margem_sem_folga, "rio": m_rio, "eixo_ponte": eixo_ponte, "cabeceira": cabeceira,
             "acessos": acessos, "ways_acessos": sorted(int(x) for x in acessos.osm_id)}
 
 
@@ -226,27 +240,33 @@ def ler_cenas(g: dict) -> list[dict]:
 def componentes(k: dict, g: dict, m: dict) -> dict:
     dom, terra = g["dom"], k["terra"] & g["dom"]
     a = lambda x: float(x.sum() * PX_KM2)  # noqa: E731
-    ponte, aterro, margem = terra & m["ponte"], terra & m["aterro"], terra & m["margem"]
-    resto = terra & ~m["ponte"] & ~m["aterro"] & ~m["margem"]
-    # se a ponte sai, a água que só tocava o leito pela ponte perde a ligação (medida à parte)
-    # (comparado com a mesma reconstrução sem tirar nada, para não confundir com grupos que já não tocam o leito na reconstrução)
-    base = ao.ligada_ao(k["terra"] | g["leito"], g["leito"]) & ~g["leito"]
-    sem = base & ~m["ponte"] & ~m["aterro"]
-    lig = ao.ligada_ao(sem | g["leito"], g["leito"]) & ~g["leito"]
-    k["nao_reconectada_km2"] = a(terra & ~base)
+    # ligação refeita só dentro do domínio: o que não toca o leito no domínio sai (rodada A35)
+    leito_d = g["leito"] & dom
+    base = ao.ligada_ao((k["terra"] | g["leito"]) & dom, leito_d) & ~g["leito"]
+    sem_lig = terra & ~base
+    ok = terra & base
+    ponte, aterro = ok & m["ponte"], ok & m["aterro"]
+    margem, margem0 = ok & m["margem"], ok & m["margem_sem_folga"]
+    resto = ok & ~m["ponte"] & ~m["aterro"] & ~m["margem"]
+    # se a ponte sai, a água que só tocava o leito pela ponte perde a ligação (medida à parte, não tirada)
+    sem = ok & ~m["ponte"] & ~m["aterro"]
+    lig = ao.ligada_ao(sem | leito_d, leito_d) & ~g["leito"]
+    # sensibilidade (não aplicada): ligação só ao rio, o maior componente do leito, e não às lagoas do dia de referência
+    so_rio = ao.ligada_ao((k["terra"] | g["leito"]) & dom, g["rio_do_leito"] & dom) & ~g["leito"]
     tot = a(terra)
     pct = lambda x: 100 * x / tot if tot > 0 else np.nan  # noqa: E731
-    out = {"inundacao_em_terra_km2": tot, "ponte_km2": a(ponte), "aterro_km2": a(aterro)}
+    out = {"inundacao_em_terra_km2": tot, "sem_ligacao_no_dominio_km2": a(sem_lig), "ponte_km2": a(ponte), "aterro_km2": a(aterro)}
     out["ponte_e_aterro_km2"] = out["ponte_km2"] + out["aterro_km2"]
     out["ponte_e_aterro_pct"] = pct(out["ponte_e_aterro_km2"])
     out["margem_do_rio_km2"], out["fora_da_margem_km2"] = a(margem), a(resto)
     out["margem_do_rio_pct"] = pct(out["margem_do_rio_km2"])
-    out["sem_ponte_km2"] = tot - out["ponte_e_aterro_km2"]
+    out["efeito_da_folga_da_margem_km2"] = a(margem) - a(margem0)
+    out["sem_ponte_km2"] = tot - out["sem_ligacao_no_dominio_km2"] - out["ponte_e_aterro_km2"]
     out["sem_ponte_e_margem_km2"] = out["fora_da_margem_km2"]
-    out["desconectada_sem_ponte_km2"] = a(sem & dom & ~lig)
+    out["desconectada_sem_ponte_km2"] = a(sem & ~lig)
+    out["sensibilidade_ligada_so_ao_rio_sai_km2"] = a(resto & ~so_rio)
     out["poligonos_fora_do_dominio_km2"] = k["poligonos_fora_do_dominio_km2"]
-    out["sem_toque_no_leito_na_reconstrucao_km2"] = k["nao_reconectada_km2"]
-    k["mascara_sem_ponte"] = terra & ~m["ponte"] & ~m["aterro"]
+    k["mascara_sem_ponte"] = sem
     k["mascara_sem_ponte_e_margem"] = resto
     return out
 
@@ -353,7 +373,7 @@ def main() -> None:
     meta(arq_m, descricao="máscaras da correção, na grade de 10 m da série, recortadas ao domínio (janela urbana do SGB, lado brasileiro)",
          camadas={"ponte": f"eixo da ponte (ways OSM {ARGS.ways_ponte}) ± {ARGS.meia_largura_ponte_m:g} m",
                   "aterro": f"acessos (highway=trunk e railway=*) a até {ARGS.alcance_aterro_m:g} m da cabeceira brasileira ± {ARGS.meia_largura_aterro_m:g} m, menos a ponte",
-                  "margem_do_rio": f"rio Uruguai no OSM (relação {ARGS.relacao_rio}) menos o leito de referência, a ponte e o aterro: o rio entre o leito de rio baixo e a barranca cheia",
+                  "margem_do_rio": f"rio Uruguai no OSM (relação {ARGS.relacao_rio}) alargado em {ARGS.folga_margem_m:g} m, menos o leito de referência, a ponte e o aterro: o rio entre o leito de rio baixo e a barranca cheia",
                   "linhas_osm": "eixo da ponte, acessos e cabeceira brasileira, como lidos do OSM"},
          areas_km2={k: float(v.sum() * PX_KM2) for k, v in camadas_m.items()} | {"leito_de_referencia_lado_brasileiro": float(leito_br.sum() * PX_KM2)},
          leito_de_referencia={"cena": comum["cena_de_referencia"], "data_hora_local": comum["data_hora_local"], "orbita_relativa": comum["orbita_relativa"],
@@ -371,15 +391,17 @@ def main() -> None:
     col_c1 = {"serie_de_origem": "rodada que gravou a cena", "sensor": "sensor e produto", "identificador": "identificador da cena", "data": "data local", "hora_local": "hora local",
               "nivel_regua_cm": "nível da régua do dia (o mesmo da série)", "inundacao_em_terra_km2": "inundação em terra gravada (A1): água ligada ao rio fora do leito, no domínio",
               "ponte_km2": "parte sobre a máscara da ponte", "aterro_km2": "parte sobre a máscara do aterro", "ponte_e_aterro_km2": "ponte + aterro",
-              "ponte_e_aterro_pct": "ponte + aterro, em % da inundação em terra da cena", "margem_do_rio_km2": "parte na margem do rio (entre o leito e a barranca cheia), fora da ponte",
-              "fora_da_margem_km2": "o resto: fora da ponte, do aterro e da margem", "margem_do_rio_pct": "margem, em % da inundação em terra da cena",
-              "sem_ponte_km2": "série corrigida, com a margem: gravada − ponte − aterro", "sem_ponte_e_margem_km2": "série corrigida, sem a margem (= fora_da_margem_km2)",
+              "ponte_e_aterro_pct": "ponte + aterro, em % da inundação em terra da cena", "margem_do_rio_km2": "parte na margem do rio (entre o leito e a barranca cheia, com a folga), fora da ponte",
+              "fora_da_margem_km2": "o resto: ligado no domínio, fora da ponte, do aterro e da margem", "margem_do_rio_pct": "margem, em % da inundação em terra da cena",
+              "sem_ponte_km2": "série corrigida, com a margem: gravada − sem ligação no domínio − ponte − aterro", "sem_ponte_e_margem_km2": "série corrigida, sem a margem (= fora_da_margem_km2): a versão do livro",
               "desconectada_sem_ponte_km2": "sensibilidade: água que deixaria de tocar o leito se a ponte saísse também da ligação (continua contada em sem_ponte_km2)",
               "poligonos_fora_do_dominio_km2": "área dos polígonos gravados fora do domínio (lado argentino e fora da janela): nunca entrou na área, mas aparece nos mapas",
-              "sem_toque_no_leito_na_reconstrucao_km2": "conferência: inundação em terra gravada que, refeita a ligação só com os polígonos e o leito, não toca o leito (não muda a área; sinaliza grupos a conferir)"}
-    gravar(tab, "componentes-da-inundacao-em-terra_sentinel_2016-2026_cena", "C1 — Inundação em terra de cada cena, partida em ponte, aterro, margem do rio e resto", col_c1,
+              "sem_ligacao_no_dominio_km2": "parte que não toca o leito dentro do domínio (ligada só por pixels fora dele): sai das versões corrigidas",
+              "efeito_da_folga_da_margem_km2": f"quanto a folga de {ARGS.folga_margem_m:g} m da margem tira do resto (incluído em margem_do_rio_km2)",
+              "sensibilidade_ligada_so_ao_rio_sai_km2": "sensibilidade, não aplicada: quanto do resto sairia se a ligação contasse só com o rio (o maior componente do leito) e não com as lagoas do dia de referência"}
+    gravar(tab, "componentes-da-inundacao-em-terra_sentinel_2016-2026_cena", "C1 — Inundação em terra de cada cena, partida em sem ligação no domínio, ponte, aterro, margem do rio e resto", col_c1,
            casas={"nivel_regua_cm": 1, "ponte_e_aterro_pct": 1, "margem_do_rio_pct": 1, **{x: 3 for x in col_c1 if x.endswith("_km2")}},
-           nota="As quatro partes (ponte, aterro, margem, fora da margem) somam a inundação em terra gravada.")
+           nota="As cinco partes (sem ligação no domínio, ponte, aterro, margem, fora da margem) somam a inundação em terra gravada.")
 
     # ---- C2: resumo por sensor
     res = []
@@ -477,6 +499,7 @@ if __name__ == "__main__":
     _p.add_argument("--meia-largura-ponte-m", type=float, default=50.0, help="meia-largura da máscara da ponte (o perfil da frequência zera a 50 m do eixo)")
     _p.add_argument("--alcance-aterro-m", type=float, default=400.0, help="até onde, a partir da cabeceira brasileira, os acessos contam como aterro")
     _p.add_argument("--meia-largura-aterro-m", type=float, default=30.0, help="meia-largura da máscara do aterro")
+    _p.add_argument("--folga-margem-m", type=float, default=15.0, help="folga da margem do rio sobre o traçado do OSM (rodada A35; 0 repete a rodada A33)")
     _p.add_argument("--relacao-rio", type=int, default=1101792, help="relação OSM do rio Uruguai (water=river)")
     _p.add_argument("--cena-da-figura", default="2026-10-15", help="data da cena desenhada na figura das máscaras")
     _p.add_argument("--figuras", type=Path, help="pasta (fora do repositório) das figuras")
