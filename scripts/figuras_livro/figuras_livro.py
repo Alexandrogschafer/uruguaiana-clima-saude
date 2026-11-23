@@ -17,7 +17,9 @@ Nenhum arquivo do portal ou dos painéis é alterado.
 Nenhuma figura usa ponto de endereço nem camada bloqueada. Camada dependente
 de conferência só entra por decisão registrada: a 9.2 (rodada A35) usa a série
 de água por satélite (IN19, IN23, IN32, IN33, "depende de conferência no QGIS")
-na versão corrigida. A coluna ativos_registro do CSV de controle diz quais
+na versão corrigida; a 5.2 (PD03), a 5.4 (PD07) e as duas versões da 9.4
+(IN10) entram na rodada A37, por pedido do responsável, com a situação
+"depende de conferência" declarada. A coluna ativos_registro do CSV de controle diz quais
 ativos do registro cada figura usa e a situação de cada um.
 
 Uso:
@@ -542,6 +544,53 @@ def fig_6_4(saida):
                  "ativos": "EV05 (livre); PD15 (livre)"}
 
 
+# ---------------------------------------------------------------- capítulo 5 (rodada A37)
+ARQ_PIRAMIDE = RAIZ / "docs" / "dinamica_populacional" / "tabelas" / "piramide-etaria_ibge-censo_1970-2022_municipal.csv"
+PIRAMIDE_ANOS = (2000, 2010, 2022)
+
+
+def fig_5_2(saida):
+    """Pirâmides etárias de 2000, 2010 e 2022 (PD03, série "como publicado"), na mesma escala: grupos quinquenais com
+    80+ aberto, barras em % da população total do ano, homens à esquerda e mulheres à direita."""
+    if not ARQ_PIRAMIDE.exists():
+        raise Pendente(f"{rel(ARQ_PIRAMIDE)} ausente: rode scripts/processamento/dinamica_populacional_serie_longa.py")
+    d = pd.read_csv(ARQ_PIRAMIDE).query("serie == 'como publicado' and ano in @PIRAMIDE_ANOS")
+    grupos = list(dict.fromkeys(d.grupo))  # ordem da tabela: 0 a 4 … 80+
+    for ano in PIRAMIDE_ANOS:
+        t = d[d.ano == ano]
+        if len(t) != 2 * len(grupos) or abs(t.pct_pop_total.sum() - 100) > 0.01:
+            raise ValueError(f"pirâmide {ano}: {len(t)} linhas, soma {t.pct_pop_total.sum():.4f} %")
+    lim = np.ceil(d.pct_pop_total.max())  # mesma escala nos três painéis
+    y = np.arange(len(grupos))
+    fig, axs = E.nova_figura(10, 1, 3, sharey=True, rodape_cm=0.8)
+    cores = {"Homens": C["primaria"], "Mulheres": C["laranja"]}
+    for ax, ano in zip(axs, PIRAMIDE_ANOS):
+        t = d[d.ano == ano].set_index(["sexo", "grupo"]).pct_pop_total
+        for sexo, sinal in (("Homens", -1), ("Mulheres", 1)):
+            ax.barh(y, sinal * t[sexo].reindex(grupos).values, height=0.78, color=cores[sexo], edgecolor="white", lw=0.3, zorder=2)
+        ax.axvline(0, color=C["tinta2"], lw=0.5, zorder=3)
+        ax.set_xlim(-lim, lim)
+        ticks = np.arange(-lim, lim + 0.1, 2)
+        ax.set_xticks(ticks, [E.milhar(abs(v)) for v in ticks])
+        ax.grid(axis="y", visible=False)
+        ax.grid(axis="x", visible=True)
+        ax.tick_params(axis="y", length=0)
+        pop = d[d.ano == ano]["pop"].sum()
+        ax.set_title(f"{ano} · {E.milhar(pop)} hab.", loc="left", fontsize=E.TAM_TEXTO, fontweight="bold", color=C["tinta"], pad=10)
+        # rótulo direto de cada lado (cor não é o único portador da informação)
+        for sexo, xx, ha in (("Homens", -lim * 0.97, "left"), ("Mulheres", lim * 0.97, "right")):
+            ax.text(xx, len(grupos) - 0.35, sexo, ha=ha, va="bottom", fontsize=E.TAM_TEXTO - 1, color=cores[sexo], fontweight="bold")
+        ax.set_ylim(-0.6, len(grupos) + 0.5)
+    axs[0].set_yticks(y, grupos)
+    axs[1].set_xlabel("% da população total do ano (homens à esquerda, mulheres à direita)")
+    E.rodape(fig, "Fonte: IBGE, Censos Demográficos 2000, 2010 e 2022 (universo; SIDRA 1552 e 9514), série como publicado.\n"
+                  "Grupos quinquenais, 80+ aberto; barras em % da população total do ano; mesma escala nos três anos.")
+    return fig, {"produto": [ARQ_PIRAMIDE],
+                 "fonte": ("IBGE, Censos Demográficos 2000, 2010 e 2022, universo em idade simples (SIDRA 1552 e 9514), agrupado em "
+                           "grupos quinquenais com 80+ aberto; série \"como publicado\" (território de cada Censo)"),
+                 "ativos": "PD03 (depende de conferência no QGIS)"}
+
+
 # ---------------------------------------------------------------- capítulo 7
 def painel(nome: str) -> pd.DataFrame:
     return pd.DataFrame(json.loads((PN / f"{nome}.json").read_text(encoding="utf-8"))["dados"])
@@ -807,6 +856,74 @@ def fig_9_2(saida):
                             "IN01 (livre); IN04 (livre)")}
 
 
+# ---------------------------------------------------------------- 9.4 exposição por bairro (rodada A37)
+# Duas versões idênticas em tudo menos na regra de bairro; nenhuma substitui a outra (a escolha é do responsável).
+#   a: bairro do setor censitário declarado no endereço do CNEFE (regra do IN10);
+#   b: bairro pelo polígono de bairro do IBGE 2022 que contém o endereço (produto paralelo da rodada A36).
+EXPO_COTA_CM = 1252
+EXPO_MIN_PESSOAS = 100  # bairros com 100 pessoas ou mais na mancha em alguma das regras; os outros vão em nota
+EXPO_REGRAS = {
+    "a": {"arq": RAIZ / "docs" / "exposicao_inundacao" / "tabelas" / "bairros-expostos-por-cota_sgb-ibge-cnefe_2022_bairro.csv",
+          "rodape": "Regra de bairro: o do setor censitário declarado no endereço do CNEFE 2022 (regra do IN10).",
+          "ativos": "IN10 (depende de conferência no QGIS)",
+          "fonte_regra": "bairro = o do setor censitário de 2022 declarado no endereço do CNEFE (regra do IN10)"},
+    "b": {"arq": P / "exposicao_inundacao" / "bairros-expostos-por-cota-pela-malha_sgb-ibge-cnefe_2022_bairro.csv",
+          "rodape": "Regra de bairro: o polígono de bairro do IBGE 2022 que contém o endereço (produto paralelo da rodada A36; não substitui o IN10).",
+          "ativos": ("IN10 (depende de conferência no QGIS; regra pela malha, produto paralelo da rodada A36, que não substitui o IN10); "
+                     "TB02 (livre; malha de bairros do IBGE 2022, usada só na atribuição)"),
+          "fonte_regra": "bairro = o polígono de bairro do IBGE 2022 que contém o endereço (produto paralelo da rodada A36)"},
+}
+
+
+def _expo(regra: str) -> pd.DataFrame:
+    arq = EXPO_REGRAS[regra]["arq"]
+    if not arq.exists():
+        raise Pendente(f"{rel(arq)} ausente")
+    return pd.read_csv(arq).query("cota_cm == @EXPO_COTA_CM")
+
+
+def fig_9_4(saida, regra: str):
+    """Pessoas em endereços dentro da mancha da cota de 1.252 cm por bairro (painel da esquerda) e % dos endereços do
+    bairro dentro da mancha (painel gêmeo à direita, mesma linha). Mesmos bairros e mesmas escalas nas duas versões."""
+    t = _expo(regra)
+    ambas = pd.concat([_expo(r) for r in EXPO_REGRAS])
+    sel = sorted(set(ambas.loc[ambas.pop_estimada >= EXPO_MIN_PESSOAS, "bairro"]))
+    if any(b.startswith("(") for b in sel):  # "(sem bairro …)" nunca deve entrar como barra
+        raise ValueError("linha sem bairro entre as selecionadas")
+    g = t[t.bairro.isin(sel)].sort_values("pop_estimada")
+    fora = t[~t.bairro.isin(sel)]
+    y = np.arange(len(g))
+    # escalas comuns às duas versões, terminando pouco depois da maior barra (com espaço para o rótulo)
+    xmax_p = ambas.pop_estimada.max() * 1.13
+    xmax_q = ambas.loc[ambas.bairro.isin(sel), "pct_do_bairro_exposto"].max() * 1.2
+    fig, (ap, aq) = E.nova_figura(10, 1, 2, sharey=True, width_ratios=[1.55, 1], rodape_cm=1.05)
+    for ax, col, xmax, cor, fmt in ((ap, "pop_estimada", xmax_p, C["laranja"], lambda v: E.milhar(round(v))),
+                                    (aq, "pct_do_bairro_exposto", xmax_q, C["primaria"], lambda v: f"{E.num(v, 1)} %")):
+        ax.barh(y, g[col], height=0.64, color=cor, zorder=2)
+        for yy, v in zip(y, g[col]):
+            ax.text(v + xmax * 0.012, yy, fmt(v), ha="left", va="center", fontsize=E.TAM_TEXTO - 1, color=C["tinta"])
+        ax.set_xlim(0, xmax)
+        ax.grid(axis="y", visible=False)
+        ax.grid(axis="x", visible=True)
+        ax.tick_params(axis="y", length=0)
+    ap.set_yticks(y, g.bairro)
+    ap.xaxis.set_major_formatter(FuncFormatter(E.milhar))
+    aq.xaxis.set_major_formatter(FuncFormatter(lambda v, _p: E.num(v, 0)))
+    ap.set_xlabel("Pessoas em endereços dentro da mancha (estimativa)")
+    aq.set_xlabel("% dos endereços do bairro")
+    ap.set_title(f"Pessoas · mancha da cota de {E.milhar(EXPO_COTA_CM)} cm", loc="left", fontsize=E.TAM_TEXTO, fontweight="bold", color=C["tinta"])
+    aq.set_title("Parcela do bairro", loc="left", fontsize=E.TAM_TEXTO, fontweight="bold", color=C["tinta"])
+    nomes_fora = ", ".join(b if not b.startswith("(") else "endereços sem bairro" for b in fora.sort_values("enderecos", ascending=False).bairro)
+    E.rodape(fig, "Fonte: SGB (2023), mancha cumulativa por cota; IBGE, CNEFE (espécie 1, domicílio particular) e Censo 2022.\n"
+                  f"Fora do gráfico (menos de {EXPO_MIN_PESSOAS} pessoas): {nomes_fora}, {E.milhar(int(fora.enderecos.sum()))} endereços no total.\n"
+                  f"{EXPO_REGRAS[regra]['rodape']}")
+    arq = EXPO_REGRAS[regra]["arq"]
+    return fig, {"produto": [arq],
+                 "fonte": (f"SGB (2023), manchas de inundação por cota (cumulativa até {E.milhar(EXPO_COTA_CM)} cm); IBGE, CNEFE do Censo 2022 "
+                           f"(espécie 1, domicílio particular) e agregados por setor do Censo 2022; {EXPO_REGRAS[regra]['fonte_regra']}"),
+                 "ativos": EXPO_REGRAS[regra]["ativos"]}
+
+
 # ---------------------------------------------------------------- capítulo 10
 FAIXAS_SPI =[(-1.5, -1.0, "seca moderada", "#FDE7B0"), (-2.0, -1.5, "seca severa", "#F7C3A3"),
               (-3.5, -2.0, "seca extrema", "#EBA3A6")]
@@ -1040,6 +1157,9 @@ FIGURAS = [
     ("fig_4-2_uso-solo-area-por-classe", "4", "4.2", fig_4_2),
     ("fig_4-3_area-urbanizada", "4", "4.3", fig_4_3),
     ("fig_4-4_areas-de-risco-inundacao", "4", "4.4", M.fig_4_4),
+    # 5.2, 5.4 e 9.4 (rodada A37): antes cópias sem reprocessamento em pendentes_conferencia/
+    ("fig_5-2_piramides-etarias", "5", "5.2", fig_5_2),
+    ("fig_5-4_variacao-intraurbana", "5", "5.4", M.fig_5_4),
     ("fig_6-1_pib-por-setor", "6", "6.1", fig_6_1),
     ("fig_6-2_arroz-area-producao", "6", "6.2", fig_6_2),
     ("fig_6-3_emprego-por-setor", "6", "6.3", fig_6_3),
@@ -1054,6 +1174,9 @@ FIGURAS = [
     ("fig_9-1_manchas-sgb-quatro-cotas", "9", "9.1", M.fig_9_1),
     ("fig_9-2_agua-satelite-x-nivel", "9", "9.2", fig_9_2),
     ("fig_9-3_comparacao-delimitacoes", "9", "9.3", M.fig_9_3),
+    # 9.4 em duas versões, só a regra de bairro muda; nenhuma substitui a outra (escolha do responsável)
+    ("fig_9-4a_exposicao-por-bairro-setor-declarado", "9", "9.4", functools.partial(fig_9_4, regra="a")),
+    ("fig_9-4b_exposicao-por-bairro-malha", "9", "9.4", functools.partial(fig_9_4, regra="b")),
     ("fig_10-1_spi12", "10", "10.1", fig_10_1),
     ("fig_10-2_spi-decretos-estiagem", "10", "10.2", fig_10_2),
     ("fig_10-3_dias-secos-consecutivos", "10", "10.3", fig_10_3),

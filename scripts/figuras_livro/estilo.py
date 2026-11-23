@@ -1,7 +1,8 @@
 """
 Padrão visual único das figuras do livro.
 
-- Tamanho: paisagem, 16 x 9 cm (padrão) ou 16 x 10 cm.
+- Tamanho: paisagem, 16 x 9 cm (padrão) ou 16 x 10 cm; 16 x 12 cm só quando a legenda
+  de um mapa exige (rodada A37, figura 5.4).
 - Saída: PNG a 300 dpi e PDF vetorial com o mesmo nome.
 - Paleta: derivada dos tokens de css/paineis.css (tema claro). A conferência
   para daltonismo está em conferir_paleta(): simulação de Machado et al.
@@ -42,7 +43,7 @@ logging.getLogger("fontTools").setLevel(logging.WARNING)  # subsetting do PDF é
 
 CM = 1 / 2.54
 LARGURA_CM = 16.0
-ALTURAS_CM = (9.0, 10.0)
+ALTURAS_CM = (9.0, 10.0, 12.0)  # 12 cm: só mapa com encarte e legenda longa (rodada A37)
 DPI = 300
 
 # Tokens de css/paineis.css (tema claro) e css/paineis-componentes.css.

@@ -1153,3 +1153,120 @@ def fig_11_2_painel(saida):
                            "BR-DWGD v3.2.4 (Xavier et al., 2022), pixel urbano; SGB (2023), janela da área urbana; © OpenStreetMap (ODbL); IBGE, bairros 2022"),
                  "ativos": "CA09 (livre); CA22 (livre); CA19 (livre); TB36 (livre); TB09 (livre); TB02 (livre); TB01 (livre)",
                  "nota": f"mediana da terra: (a) {np.median(va):.1f} °C, (b) {np.median(vb):.1f} °C; pixels fora da escala: {fora}"}
+
+
+# ---------------------------------------------------------------- 5.4 variação da população 2010–2022 (rodada A37)
+# Antes cópia sem reprocessamento do mapa A4 de scripts/processamento/dinamica_populacional_relativo.py. Classes, limiares
+# e cores (DIV5) são os do produto PD07, para não mudar a leitura: variação da área − variação do município, em p.p.
+# Mudanças da A37: recorte da área urbana pela janela do SGB (a mesma da 9.2 e da 11.2) com folga; encarte do município
+# inteiro com o recorte marcado; áreas de baixa densidade com a cor esmaecida (valor por transparência), para que o
+# tamanho do polígono não pese mais que a população; fundo fora do município hachurado, distinto de "perto da média".
+ARQ_PD07 = P / "dinamica_populacional" / "populacao-mudanca_ibge-censo_2010-2022_area-comparavel.gpkg"
+VAR_CLASSES = ["muito abaixo da média", "abaixo da média", "perto da média", "acima da média", "muito acima da média"]
+VAR_ROTULOS = ["muito abaixo (< −15 p.p.)", "abaixo (−15 a −5 p.p.)", "perto da média (−5 a +5 p.p.)",
+               "acima (+5 a +15 p.p.)", "muito acima (> +15 p.p.)"]
+VAR_CORES = ["#b2182b", "#ef8a62", "#f0efec", "#67a9cf", "#2166ac"]  # DIV5 de dinamica_populacional_mapas.py
+VAR_DENS_BAIXA = 10.0  # hab/ha em 2022: abaixo disso a cor fica esmaecida
+VAR_ALFA_BAIXA = 0.38
+VAR_FOLGA_M = 400  # folga em torno da janela do SGB
+VAR_FORA = "#d6d9d6"  # fundo fora do município (Argentina), com hachura: contraste com "perto da média" (#f0efec)
+
+
+def _classes_var(ax, g, lw_borda, lw_contorno):
+    g.plot(ax=ax, color="white", edgecolor="none", zorder=1.5)  # base opaca: a cor esmaecida não deixa ver a hachura de fora
+    baixa = g.dens_2022_hab_ha < VAR_DENS_BAIXA
+    for k, cor in zip(VAR_CLASSES, VAR_CORES):
+        for sub, alfa in ((g[(g.classe_rel_pop == k) & ~baixa], 1.0), (g[(g.classe_rel_pop == k) & baixa], VAR_ALFA_BAIXA)):
+            if len(sub):
+                sub.plot(ax=ax, color=mcolors.to_rgba(cor, alfa), edgecolor="none", zorder=2)
+    g.boundary.plot(ax=ax, color=C["contexto"], lw=lw_borda, zorder=3)
+    g[g.var_pop_abs > 0].boundary.plot(ax=ax, color=C["tinta"], lw=lw_contorno, zorder=5)
+
+
+def fig_5_4(saida):
+    from matplotlib.patches import Rectangle
+    arq_ag = R / "vetor" / "hidrografia-area-agua_osm_atual_vetorial.gpkg"
+    for a_ in (ARQ_PD07, ARQ_JANELA_SGB, arq_ag):
+        if not a_.exists():
+            raise FileNotFoundError(a_)
+    mun, jan = municipio(), ler(ARQ_JANELA_SGB)
+    g = ler(ARQ_PD07)
+    if g.classe_rel_pop.isna().any() or not set(g.classe_rel_pop) <= set(VAR_CLASSES):
+        raise ValueError("classe_rel_pop com valor fora das cinco classes")
+    var_mun = 100 * (g.pop_2022.sum() - g.pop_2010.sum()) / g.pop_2010.sum()
+    jx0, jy0, jx1, jy1 = jan.total_bounds
+    x0, y0, x1, y1 = jx0 - VAR_FOLGA_M, jy0 - VAR_FOLGA_M, jx1 + VAR_FOLGA_M, jy1 + VAR_FOLGA_M
+    quadro = gpd.GeoSeries.from_xy([x0, x1], [y0, y1], crs=CRS).envelope.union_all().envelope
+    agua_all = ler(arq_ag)
+    agua = gpd.clip(agua_all, quadro.buffer(500))
+    no_quadro = g[g.intersects(quadro)]
+    baixa_q = no_quadro[no_quadro.dens_2022_hab_ha < VAR_DENS_BAIXA]
+    n_baixa = int((g.dens_2022_hab_ha < VAR_DENS_BAIXA).sum())
+    sinal = E.num(var_mun, 2).replace("-", "−")
+
+    fig, axd = E.nova_figura(12, mosaico=[["m", "i"], ["m", "l"]], width_ratios=[2.45, 1], height_ratios=[1, 1.9],
+                             rodape_cm=0.8)
+    hach = dict(facecolor=VAR_FORA, edgecolor="#b9bdb9", hatch="//////", lw=0)
+
+    ax = axd["m"]
+    E.eixo_mapa(ax)
+    ax.add_patch(Rectangle((x0 - 5000, y0 - 5000), (x1 - x0) + 10000, (y1 - y0) + 10000, zorder=0, **hach))
+    _classes_var(ax, no_quadro, 0.15, 0.85)
+    agua.plot(ax=ax, color="#b9c3cc", edgecolor="none", zorder=4)
+    limite(ax, mun, lw=0.6, ls="-")
+    _linhas(ax, jan.boundary, color=C["tinta2"], lw=0.5, ls=(0, (1, 1.2)), zorder=6)
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(y0, y1)
+    ax.text(0.17, 0.83, "rio Uruguai", transform=ax.transAxes, rotation=37, ha="center", va="center", fontsize=E.TAM_TEXTO - 2,
+            color=C["hidronimo"], zorder=8, path_effects=_halo(1.2))
+    n_txt = len(ax.texts)
+    E.barra_escala(ax, 2, pos=(0.765, 0.03))  # canto sudeste, sobre áreas esmaecidas
+    E.seta_norte(ax, pos=(0.95, 0.93))
+    for t in ax.texts[n_txt:]:
+        t.set_path_effects(_halo(1.2))
+    ax.set_title(f"Área urbana da sede: janela de mapeamento do SGB, com folga de {E.milhar(VAR_FOLGA_M)} m",
+                 loc="left", fontsize=E.TAM_TEXTO - 1, fontweight="bold", color=C["tinta"], pad=3)
+
+    ai = axd["i"]
+    E.eixo_mapa(ai)
+    mx0, my0, mx1, my1 = mun.total_bounds
+    fx, fy = (mx1 - mx0) * 0.03, (my1 - my0) * 0.03
+    ai.add_patch(Rectangle((mx0 - 1e5, my0 - 1e5), (mx1 - mx0) + 2e5, (my1 - my0) + 2e5, zorder=0, **dict(hach, hatch="////")))
+    _classes_var(ai, g, 0.08, 0.3)
+    gpd.clip(agua_all, mun.buffer(3000)).plot(ax=ai, color="#b9c3cc", edgecolor="none", zorder=4)
+    limite(ai, mun, lw=0.45, ls="-")
+    ai.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, edgecolor=C["destaque"], lw=0.9, zorder=9))
+    ai.set_xlim(mx0 - fx, mx1 + fx)
+    ai.set_ylim(my0 - fy, my1 + fy)
+    n_txt = len(ai.texts)
+    E.barra_escala(ai, 30, pos=(0.05, 0.05))
+    for t in ai.texts[n_txt:]:
+        t.set_path_effects(_halo(1.0))
+        t.set_fontsize(E.TAM_TEXTO - 2.5)
+    ai.set_title("Município inteiro (encarte)", loc="left", fontsize=E.TAM_TEXTO - 1, fontweight="bold", color=C["tinta"], pad=3)
+
+    al = axd["l"]
+    al.axis("off")
+    leg = [Patch(facecolor=c_, edgecolor=C["contexto"], lw=0.3, label=l_) for c_, l_ in zip(VAR_CORES, VAR_ROTULOS)]
+    leg += [Patch(facecolor=mcolors.to_rgba(VAR_CORES[4], VAR_ALFA_BAIXA), edgecolor=C["contexto"], lw=0.3,
+                  label=f"cor esmaecida: menos de {E.milhar(VAR_DENS_BAIXA)} hab/ha\nem 2022 ({n_baixa} áreas no município)"),
+            Patch(facecolor="none", edgecolor=C["tinta"], lw=0.85, label="área com ganho absoluto\n(população 2022 > 2010)"),
+            Patch(facecolor="#b9c3cc", label="água (OpenStreetMap)"),
+            Patch(label="fora do município", **dict(hach, edgecolor="#b9bdb9", lw=0.3)),
+            Line2D([], [], color=C["tinta"], lw=0.6, label="limite municipal"),
+            Line2D([], [], color=C["tinta2"], lw=0.5, ls=(0, (1, 1.2)), label="janela da área urbana (SGB)"),
+            Patch(facecolor="none", edgecolor=C["destaque"], lw=0.9, label="recorte do mapa principal (no encarte)")]
+    al.legend(handles=leg, loc="upper left", fontsize=E.TAM_TEXTO - 2, title_fontsize=E.TAM_TEXTO - 1.5, alignment="left",
+              title=(f"Variação da área − variação do município\n(município: {sinal} %, 2010–2022);\n"
+                     "\"média\" = variação do município inteiro,\nnão a média das áreas"), frameon=False,
+              borderaxespad=0, labelspacing=0.42, handlelength=1.8)
+    al.text(0.0, 0.0, "SIRGAS 2000 / UTM 21S (EPSG:31981)",
+            transform=al.transAxes, ha="left", va="bottom", fontsize=E.TAM_TEXTO - 2, color=C["tinta2"])
+    E.rodape(fig, "Fonte: IBGE, Censos 2010 e 2022 (agregados por setor), histórico de formação dos setores 2010–2022 (áreas comparáveis)\n"
+                  "e malha de setores 2022; SGB (2023), janela da área urbana; © OpenStreetMap (ODbL).")
+    return fig, {"produto": [ARQ_PD07, ARQ_JANELA_SGB, arq_ag],
+                 "fonte": ("IBGE, Censos Demográficos 2010 e 2022 (agregados por setor), histórico de formação dos setores 2010–2022 "
+                           "(áreas comparáveis) e malha de setores 2022; SGB (2023), janela da área urbana; © colaboradores do OpenStreetMap (ODbL)"),
+                 "ativos": "PD07 (depende de conferência no QGIS); TB36 (livre); TB09 (livre); TB01 (livre)",
+                 "nota": (f"variação do município {var_mun:.2f} %; {len(no_quadro)} áreas no recorte, {len(baixa_q)} esmaecidas; "
+                          f"{n_baixa} áreas com menos de {VAR_DENS_BAIXA:g} hab/ha no município")}
