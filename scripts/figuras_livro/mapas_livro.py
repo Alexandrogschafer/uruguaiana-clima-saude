@@ -1159,40 +1159,106 @@ def fig_11_2_painel(saida):
 # Antes cópia sem reprocessamento do mapa A4 de scripts/processamento/dinamica_populacional_relativo.py. Classes, limiares
 # e cores (DIV5) são os do produto PD07, para não mudar a leitura: variação da área − variação do município, em p.p.
 # Mudanças da A37: recorte da área urbana pela janela do SGB (a mesma da 9.2 e da 11.2) com folga; encarte do município
-# inteiro com o recorte marcado; áreas de baixa densidade marcadas por pontilhado sobre a cor cheia da classe (rodada A38;
-# a transparência usada antes confundia duas classes vizinhas); fundo fora do município hachurado, distinto de "perto da
-# média".
+# inteiro com o recorte marcado; áreas de baixa densidade com a cor da classe dessaturada e textura fina de pontos (rodada
+# A39; ver VAR_FATOR_CROMA); fundo fora do município hachurado, distinto de "perto da média".
 ARQ_PD07 = P / "dinamica_populacional" / "populacao-mudanca_ibge-censo_2010-2022_area-comparavel.gpkg"
 VAR_CLASSES = ["muito abaixo da média", "abaixo da média", "perto da média", "acima da média", "muito acima da média"]
 VAR_ROTULOS = ["muito abaixo (< −15 p.p.)", "abaixo (−15 a −5 p.p.)", "perto da média (−5 a +5 p.p.)",
                "acima (+5 a +15 p.p.)", "muito acima (> +15 p.p.)"]
 VAR_CORES = ["#b2182b", "#ef8a62", "#f0efec", "#67a9cf", "#2166ac"]  # DIV5 de dinamica_populacional_mapas.py
-VAR_DENS_BAIXA = 10.0  # hab/ha em 2022: abaixo disso a área leva o pontilhado
-# Marca de baixa densidade (rodada A38): pontilhado de preenchimento por cima da cor CHEIA da classe, que não muda. O ponto é
-# claro nas duas classes escuras (luminosidade L* < 50: "muito abaixo" e "muito acima") e escuro nas três claras, para ser
-# visto sobre qualquer classe, em cor ou em cinza, sem alterar o tom da classe.
-VAR_MARCA = "..."
-VAR_MARCA_LW = 0.55
+VAR_DENS_BAIXA = 10.0  # hab/ha em 2022: abaixo disso a área leva as duas marcas abaixo
+# Marca de baixa densidade (rodada A39), em duas partes:
+#  1) a cor da classe dessaturada em LCh: L* e matiz iguais, croma × VAR_FATOR_CROMA. Sem transparência e sem clarear, a
+#     ordem de luminosidade das cinco classes fica intacta, e a área grande e pouco povoada perde força sem mudar de classe;
+#  2) textura fina de pontos (diâmetro e espaçamento em pt, fixos na página), só para confirmar a leitura. O ponto é claro
+#     nas duas classes escuras (L* < 50: "muito abaixo" e "muito acima") e escuro nas três claras.
+VAR_FATOR_CROMA = 0.45  # croma reduzido em 55 %
+VAR_PONTO_DIAM_PT = 0.6
+VAR_PONTO_ESPAC_PT = 2.5
 VAR_PONTO_CLARO, VAR_PONTO_ESCURO = "white", "#1F2B38"
 VAR_CLASSES_ESCURAS = {"muito abaixo da média", "muito acima da média"}
 VAR_FOLGA_M = 400  # folga em torno da janela do SGB
 VAR_FORA = "#d6d9d6"  # fundo fora do município (Argentina), com hachura: contraste com "perto da média" (#f0efec)
 
 
+def _lab_hex(lab) -> str:
+    """CIELAB (D65) -> sRGB hex; inversa de estilo._lin_lab."""
+    L, a, b = lab
+    fy = (L + 16) / 116
+    f = np.array([fy + a / 500, fy, fy - b / 200])
+    xyz = np.where(f ** 3 > 0.008856, f ** 3, (f - 16 / 116) / 7.787) * np.array([0.95047, 1.0, 1.08883])
+    m = np.array([[3.2406, -1.5372, -0.4986], [-0.9689, 1.8758, 0.0415], [0.0557, -0.2040, 1.0570]])
+    lin = np.clip(m @ xyz, 0, 1)
+    rgb = np.where(lin <= 0.0031308, 12.92 * lin, 1.055 * lin ** (1 / 2.4) - 0.055)
+    return "#" + "".join(f"{int(round(v * 255)):02x}" for v in rgb)
+
+
+def dessaturar(cor: str, fator: float = None) -> str:
+    """Mesma L* e mesmo matiz, croma × fator (em LCh)."""
+    fator = VAR_FATOR_CROMA if fator is None else fator
+    L, a, b = E._lin_lab(E._hex_lin(cor))
+    return _lab_hex((L, a * fator, b * fator))
+
+
 def _classes_var(ax, g, lw_borda, lw_contorno):
-    import matplotlib.pyplot as plt
     baixa = g.dens_2022_hab_ha < VAR_DENS_BAIXA
     for k, cor in zip(VAR_CLASSES, VAR_CORES):
-        sub = g[g.classe_rel_pop == k]
-        if len(sub):
-            sub.plot(ax=ax, color=cor, edgecolor="none", zorder=2)
-        marc = g[(g.classe_rel_pop == k) & baixa]
-        if len(marc):
-            with plt.rc_context({"hatch.linewidth": VAR_MARCA_LW}):
-                marc.plot(ax=ax, facecolor="none", lw=0, hatch=VAR_MARCA, zorder=2.5,
-                          edgecolor=VAR_PONTO_CLARO if k in VAR_CLASSES_ESCURAS else VAR_PONTO_ESCURO)
+        for sub, c_ in ((g[(g.classe_rel_pop == k) & ~baixa], cor), (g[(g.classe_rel_pop == k) & baixa], dessaturar(cor))):
+            if len(sub):
+                sub.plot(ax=ax, color=c_, edgecolor="none", zorder=2)
     g.boundary.plot(ax=ax, color=C["contexto"], lw=lw_borda, zorder=3)
     g[g.var_pop_abs > 0].boundary.plot(ax=ax, color=C["tinta"], lw=lw_contorno, zorder=5)
+
+
+def _textura_baixa(fig, ax, g):
+    """Grade de pontos em pt fixos da página sobre as áreas de baixa densidade (chamar depois do layout final)."""
+    fig.canvas.draw()  # fixa o layout para converter pt em metros
+    x0, x1 = ax.get_xlim()
+    y0, y1 = ax.get_ylim()
+    larg_pt = ax.get_window_extent().width * 72 / fig.dpi
+    passo = VAR_PONTO_ESPAC_PT * (x1 - x0) / larg_pt  # metros entre pontos
+    xs, ys = np.meshgrid(np.arange(x0 + passo / 2, x1, passo), np.arange(y0 + passo / 2, y1, passo))
+    pts = gpd.GeoDataFrame(geometry=gpd.points_from_xy(xs.ravel(), ys.ravel()), crs=CRS)
+    marc = g.loc[g.dens_2022_hab_ha < VAR_DENS_BAIXA, ["classe_rel_pop", "geometry"]]
+    dentro = gpd.sjoin(pts, marc, predicate="within", how="inner")
+    escura = dentro.classe_rel_pop.isin(VAR_CLASSES_ESCURAS)
+    for msk, cor in ((escura, VAR_PONTO_CLARO), (~escura, VAR_PONTO_ESCURO)):
+        d = dentro[msk]
+        ax.scatter(d.geometry.x, d.geometry.y, s=VAR_PONTO_DIAM_PT ** 2, marker="o", c=cor, linewidths=0, zorder=2.5)
+    return len(dentro)
+
+
+def _placa_escala(ax, km: float, pos, extra: float = 0.055) -> None:
+    """Placa branca de leve opacidade sob a barra de escala e seus rótulos (estilo.barra_escala), em fração do eixo."""
+    from matplotlib.patches import FancyBboxPatch
+    x0, x1 = ax.get_xlim()
+    frac = km * 1000 / (x1 - x0)
+    ax.add_patch(FancyBboxPatch((pos[0] - 0.018, pos[1] - 0.014), frac + extra, 0.085, boxstyle="round,pad=0,rounding_size=0.008",
+                                transform=ax.transAxes, facecolor="white", alpha=0.85, edgecolor="none", zorder=19))
+
+
+class _AmostraBaixa:
+    """Quadrinho da legenda: metade esquerda na cor cheia, metade direita com as duas marcas (cor dessaturada e pontos)."""
+
+    def __init__(self, cor):
+        self.cor = cor
+
+    def legend_artist(self, legend, orig_handle, fontsize, handlebox):
+        from matplotlib.patches import Rectangle
+        x0, y0 = handlebox.xdescent, handlebox.ydescent
+        w, h = handlebox.width, handlebox.height
+        arts = [Rectangle((x0, y0), w / 2, h, facecolor=self.cor, lw=0),
+                Rectangle((x0 + w / 2, y0), w / 2, h, facecolor=dessaturar(self.cor), lw=0),
+                Rectangle((x0, y0), w, h, facecolor="none", edgecolor=C["contexto"], lw=0.3)]
+        passo = VAR_PONTO_ESPAC_PT
+        xs = np.arange(x0 + w / 2 + passo / 2, x0 + w, passo)
+        ys = np.arange(y0 + passo / 2, y0 + h, passo)
+        xx, yy = np.meshgrid(xs, ys)
+        arts.append(Line2D(xx.ravel(), yy.ravel(), ls="", marker="o", ms=VAR_PONTO_DIAM_PT, mew=0, color=VAR_PONTO_ESCURO))
+        for a_ in arts:
+            a_.set_transform(handlebox.get_transform())
+            handlebox.add_artist(a_)
+        return arts[0]
 
 
 def fig_5_4(saida):
@@ -1232,7 +1298,8 @@ def fig_5_4(saida):
     ax.text(0.17, 0.83, "rio Uruguai", transform=ax.transAxes, rotation=37, ha="center", va="center", fontsize=E.TAM_TEXTO - 2,
             color=C["hidronimo"], zorder=8, path_effects=_halo(1.2))
     n_txt = len(ax.texts)
-    E.barra_escala(ax, 2, pos=(0.765, 0.03))  # canto sudeste, sobre áreas de baixa densidade
+    _placa_escala(ax, 2, (0.765, 0.03))  # placa: a barra fica sobre áreas de baixa densidade
+    E.barra_escala(ax, 2, pos=(0.765, 0.03))
     E.seta_norte(ax, pos=(0.95, 0.93))
     for t in ax.texts[n_txt:]:
         t.set_path_effects(_halo(1.2))
@@ -1251,6 +1318,7 @@ def fig_5_4(saida):
     ai.set_xlim(mx0 - fx, mx1 + fx)
     ai.set_ylim(my0 - fy, my1 + fy)
     n_txt = len(ai.texts)
+    _placa_escala(ai, 30, (0.05, 0.05), extra=0.11)  # eixo estreito: "30 km" passa do fim da barra
     E.barra_escala(ai, 30, pos=(0.05, 0.05))
     for t in ai.texts[n_txt:]:
         t.set_path_effects(_halo(1.0))
@@ -1260,8 +1328,9 @@ def fig_5_4(saida):
     al = axd["l"]
     al.axis("off")
     leg = [Patch(facecolor=c_, edgecolor=C["contexto"], lw=0.3, label=l_) for c_, l_ in zip(VAR_CORES, VAR_ROTULOS)]
-    leg += [Patch(facecolor="white", edgecolor=C["contexto"], hatchcolor=VAR_PONTO_ESCURO, hatch=VAR_MARCA, lw=0.3,
-                  label=f"pontilhado, por cima de qualquer classe: menos\nde {E.milhar(VAR_DENS_BAIXA)} hab/ha em 2022 ({n_baixa} áreas no município)"),
+    amostra = Patch(label=(f"cor acinzentada e textura fina (à direita no\nquadrinho), por cima de qualquer classe: menos\n"
+                           f"de {E.milhar(VAR_DENS_BAIXA)} hab/ha em 2022 ({n_baixa} áreas no município)"))
+    leg += [amostra,
             Patch(facecolor="none", edgecolor=C["tinta"], lw=0.85, label="área com ganho absoluto\n(população 2022 > 2010)"),
             Patch(facecolor="#b9c3cc", label="água (OpenStreetMap)"),
             Patch(label="fora do município", **dict(hach, edgecolor="#b9bdb9", lw=0.3)),
@@ -1271,14 +1340,17 @@ def fig_5_4(saida):
     al.legend(handles=leg, loc="upper left", fontsize=E.TAM_TEXTO - 2, title_fontsize=E.TAM_TEXTO - 1.5, alignment="left",
               title=(f"Variação da área − variação do município\n(município: {sinal} %, 2010–2022);\n"
                      "\"média\" = variação do município inteiro,\nnão a média das áreas"), frameon=False,
-              borderaxespad=0, labelspacing=0.42, handlelength=2.2, handleheight=1.1)  # quadrinho maior: cabe o pontilhado
+              borderaxespad=0, labelspacing=0.42, handlelength=2.2, handleheight=1.1,  # quadrinho maior: cabe a textura
+              handler_map={amostra: _AmostraBaixa(VAR_CORES[3])})
     al.text(0.0, 0.0, "SIRGAS 2000 / UTM 21S (EPSG:31981)",
             transform=al.transAxes, ha="left", va="bottom", fontsize=E.TAM_TEXTO - 2, color=C["tinta2"])
     E.rodape(fig, "Fonte: IBGE, Censos 2010 e 2022 (agregados por setor), histórico de formação dos setores 2010–2022 (áreas comparáveis)\n"
                   "e malha de setores 2022; SGB (2023), janela da área urbana; © OpenStreetMap (ODbL).")
+    # textura por último: depende do tamanho final dos eixos na página
+    n_pts = _textura_baixa(fig, ax, no_quadro) + _textura_baixa(fig, ai, g)
     return fig, {"produto": [ARQ_PD07, ARQ_JANELA_SGB, arq_ag],
                  "fonte": ("IBGE, Censos Demográficos 2010 e 2022 (agregados por setor), histórico de formação dos setores 2010–2022 "
                            "(áreas comparáveis) e malha de setores 2022; SGB (2023), janela da área urbana; © colaboradores do OpenStreetMap (ODbL)"),
                  "ativos": "PD07 (depende de conferência no QGIS); TB36 (livre); TB09 (livre); TB01 (livre)",
-                 "nota": (f"variação do município {var_mun:.2f} %; {len(no_quadro)} áreas no recorte, {len(baixa_q)} pontilhadas; "
+                 "nota": (f"variação do município {var_mun:.2f} %; {len(no_quadro)} áreas no recorte, {len(baixa_q)} marcadas (cor dessaturada e textura, {n_pts} pontos); "
                           f"{n_baixa} áreas com menos de {VAR_DENS_BAIXA:g} hab/ha no município")}
