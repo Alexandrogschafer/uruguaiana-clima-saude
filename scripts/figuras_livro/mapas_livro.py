@@ -1159,26 +1159,38 @@ def fig_11_2_painel(saida):
 # Antes cópia sem reprocessamento do mapa A4 de scripts/processamento/dinamica_populacional_relativo.py. Classes, limiares
 # e cores (DIV5) são os do produto PD07, para não mudar a leitura: variação da área − variação do município, em p.p.
 # Mudanças da A37: recorte da área urbana pela janela do SGB (a mesma da 9.2 e da 11.2) com folga; encarte do município
-# inteiro com o recorte marcado; áreas de baixa densidade com a cor esmaecida (valor por transparência), para que o
-# tamanho do polígono não pese mais que a população; fundo fora do município hachurado, distinto de "perto da média".
+# inteiro com o recorte marcado; áreas de baixa densidade marcadas por pontilhado sobre a cor cheia da classe (rodada A38;
+# a transparência usada antes confundia duas classes vizinhas); fundo fora do município hachurado, distinto de "perto da
+# média".
 ARQ_PD07 = P / "dinamica_populacional" / "populacao-mudanca_ibge-censo_2010-2022_area-comparavel.gpkg"
 VAR_CLASSES = ["muito abaixo da média", "abaixo da média", "perto da média", "acima da média", "muito acima da média"]
 VAR_ROTULOS = ["muito abaixo (< −15 p.p.)", "abaixo (−15 a −5 p.p.)", "perto da média (−5 a +5 p.p.)",
                "acima (+5 a +15 p.p.)", "muito acima (> +15 p.p.)"]
 VAR_CORES = ["#b2182b", "#ef8a62", "#f0efec", "#67a9cf", "#2166ac"]  # DIV5 de dinamica_populacional_mapas.py
-VAR_DENS_BAIXA = 10.0  # hab/ha em 2022: abaixo disso a cor fica esmaecida
-VAR_ALFA_BAIXA = 0.38
+VAR_DENS_BAIXA = 10.0  # hab/ha em 2022: abaixo disso a área leva o pontilhado
+# Marca de baixa densidade (rodada A38): pontilhado de preenchimento por cima da cor CHEIA da classe, que não muda. O ponto é
+# claro nas duas classes escuras (luminosidade L* < 50: "muito abaixo" e "muito acima") e escuro nas três claras, para ser
+# visto sobre qualquer classe, em cor ou em cinza, sem alterar o tom da classe.
+VAR_MARCA = "..."
+VAR_MARCA_LW = 0.55
+VAR_PONTO_CLARO, VAR_PONTO_ESCURO = "white", "#1F2B38"
+VAR_CLASSES_ESCURAS = {"muito abaixo da média", "muito acima da média"}
 VAR_FOLGA_M = 400  # folga em torno da janela do SGB
 VAR_FORA = "#d6d9d6"  # fundo fora do município (Argentina), com hachura: contraste com "perto da média" (#f0efec)
 
 
 def _classes_var(ax, g, lw_borda, lw_contorno):
-    g.plot(ax=ax, color="white", edgecolor="none", zorder=1.5)  # base opaca: a cor esmaecida não deixa ver a hachura de fora
+    import matplotlib.pyplot as plt
     baixa = g.dens_2022_hab_ha < VAR_DENS_BAIXA
     for k, cor in zip(VAR_CLASSES, VAR_CORES):
-        for sub, alfa in ((g[(g.classe_rel_pop == k) & ~baixa], 1.0), (g[(g.classe_rel_pop == k) & baixa], VAR_ALFA_BAIXA)):
-            if len(sub):
-                sub.plot(ax=ax, color=mcolors.to_rgba(cor, alfa), edgecolor="none", zorder=2)
+        sub = g[g.classe_rel_pop == k]
+        if len(sub):
+            sub.plot(ax=ax, color=cor, edgecolor="none", zorder=2)
+        marc = g[(g.classe_rel_pop == k) & baixa]
+        if len(marc):
+            with plt.rc_context({"hatch.linewidth": VAR_MARCA_LW}):
+                marc.plot(ax=ax, facecolor="none", lw=0, hatch=VAR_MARCA, zorder=2.5,
+                          edgecolor=VAR_PONTO_CLARO if k in VAR_CLASSES_ESCURAS else VAR_PONTO_ESCURO)
     g.boundary.plot(ax=ax, color=C["contexto"], lw=lw_borda, zorder=3)
     g[g.var_pop_abs > 0].boundary.plot(ax=ax, color=C["tinta"], lw=lw_contorno, zorder=5)
 
@@ -1220,7 +1232,7 @@ def fig_5_4(saida):
     ax.text(0.17, 0.83, "rio Uruguai", transform=ax.transAxes, rotation=37, ha="center", va="center", fontsize=E.TAM_TEXTO - 2,
             color=C["hidronimo"], zorder=8, path_effects=_halo(1.2))
     n_txt = len(ax.texts)
-    E.barra_escala(ax, 2, pos=(0.765, 0.03))  # canto sudeste, sobre áreas esmaecidas
+    E.barra_escala(ax, 2, pos=(0.765, 0.03))  # canto sudeste, sobre áreas de baixa densidade
     E.seta_norte(ax, pos=(0.95, 0.93))
     for t in ax.texts[n_txt:]:
         t.set_path_effects(_halo(1.2))
@@ -1248,8 +1260,8 @@ def fig_5_4(saida):
     al = axd["l"]
     al.axis("off")
     leg = [Patch(facecolor=c_, edgecolor=C["contexto"], lw=0.3, label=l_) for c_, l_ in zip(VAR_CORES, VAR_ROTULOS)]
-    leg += [Patch(facecolor=mcolors.to_rgba(VAR_CORES[4], VAR_ALFA_BAIXA), edgecolor=C["contexto"], lw=0.3,
-                  label=f"cor esmaecida: menos de {E.milhar(VAR_DENS_BAIXA)} hab/ha\nem 2022 ({n_baixa} áreas no município)"),
+    leg += [Patch(facecolor="white", edgecolor=C["contexto"], hatchcolor=VAR_PONTO_ESCURO, hatch=VAR_MARCA, lw=0.3,
+                  label=f"pontilhado, por cima de qualquer classe: menos\nde {E.milhar(VAR_DENS_BAIXA)} hab/ha em 2022 ({n_baixa} áreas no município)"),
             Patch(facecolor="none", edgecolor=C["tinta"], lw=0.85, label="área com ganho absoluto\n(população 2022 > 2010)"),
             Patch(facecolor="#b9c3cc", label="água (OpenStreetMap)"),
             Patch(label="fora do município", **dict(hach, edgecolor="#b9bdb9", lw=0.3)),
@@ -1259,7 +1271,7 @@ def fig_5_4(saida):
     al.legend(handles=leg, loc="upper left", fontsize=E.TAM_TEXTO - 2, title_fontsize=E.TAM_TEXTO - 1.5, alignment="left",
               title=(f"Variação da área − variação do município\n(município: {sinal} %, 2010–2022);\n"
                      "\"média\" = variação do município inteiro,\nnão a média das áreas"), frameon=False,
-              borderaxespad=0, labelspacing=0.42, handlelength=1.8)
+              borderaxespad=0, labelspacing=0.42, handlelength=2.2, handleheight=1.1)  # quadrinho maior: cabe o pontilhado
     al.text(0.0, 0.0, "SIRGAS 2000 / UTM 21S (EPSG:31981)",
             transform=al.transAxes, ha="left", va="bottom", fontsize=E.TAM_TEXTO - 2, color=C["tinta2"])
     E.rodape(fig, "Fonte: IBGE, Censos 2010 e 2022 (agregados por setor), histórico de formação dos setores 2010–2022 (áreas comparáveis)\n"
@@ -1268,5 +1280,5 @@ def fig_5_4(saida):
                  "fonte": ("IBGE, Censos Demográficos 2010 e 2022 (agregados por setor), histórico de formação dos setores 2010–2022 "
                            "(áreas comparáveis) e malha de setores 2022; SGB (2023), janela da área urbana; © colaboradores do OpenStreetMap (ODbL)"),
                  "ativos": "PD07 (depende de conferência no QGIS); TB36 (livre); TB09 (livre); TB01 (livre)",
-                 "nota": (f"variação do município {var_mun:.2f} %; {len(no_quadro)} áreas no recorte, {len(baixa_q)} esmaecidas; "
+                 "nota": (f"variação do município {var_mun:.2f} %; {len(no_quadro)} áreas no recorte, {len(baixa_q)} pontilhadas; "
                           f"{n_baixa} áreas com menos de {VAR_DENS_BAIXA:g} hab/ha no município")}
