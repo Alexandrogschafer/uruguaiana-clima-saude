@@ -24,7 +24,8 @@ assert p.crs().authid() == "EPSG:31981", p.crs().authid()
 grupos = [g.name() for g in p.layerTreeRoot().children()]
 print("grupos:", grupos)
 esperados = ["5.2 pirâmides", "5.4 variação intraurbana", "9.2 água por satélite", "9.3 comparação de delimitações", "9.4 exposição por bairro"]
-assert all(g in grupos for g in esperados), grupos
+# rodada A36: o grupo pode trazer os códigos dos ativos depois do nome da figura ("9.2 água por satélite · IN19, …")
+assert all(any(g == e or g.startswith(e + " · ") for g in grupos) for e in esperados), grupos
 ruins = [c.name() for c in p.mapLayers().values() if not c.isValid()]
 print("camadas:", len(p.mapLayers()), "inválidas:", ruins)
 assert not ruins

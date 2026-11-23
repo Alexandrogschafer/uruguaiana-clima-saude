@@ -7,9 +7,14 @@ Roda no Python do QGIS (no WSL: python-qgis-ltr.bat do Windows via powershell). 
 Fundo: Google Satellite (XYZ), a mesma camada já registrada no projeto v6.
 
 Grupos = figura que as camadas liberam; um tema de mapa por grupo. CRS do projeto EPSG:31981.
+Rodada A36: a data sai do nome do projeto (uruguaiana_conferencia_livro_AAAA-MM-DD.qgz) e define a pasta de dados
+(dados_conferencia_livro_AAAA-MM-DD; a de 2026-11-08 é dados_conferencia_livro) e o .gpkg do passo 1. O código dos ativos
+aparece no nome de cada grupo (antes só nas camadas, o que escondia o IN23 em subgrupos com nome de cena); o 9.2 mostra
+a série corrigida das rodadas A33/A35, que é a da figura gerada por script; o 9.4 mostra também a regra pela malha (A36).
 Uso: python montar_projeto.py PROJETO_NOVO.qgz
 """
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -28,8 +33,9 @@ gdal.UseExceptions()
 proj = Path(sys.argv[1]).resolve()
 if proj.exists():
     raise SystemExit(f"já existe, não sobrescrevo: {proj}")
-GPKG_NOME = "conferencia-livro_varias-fontes_2026-11-08_vetorial.gpkg"
-D = proj.parent / "dados_conferencia_livro"
+DATA = re.search(r"\d{4}-\d{2}-\d{2}", proj.stem).group(0)
+GPKG_NOME = f"conferencia-livro_varias-fontes_{DATA}_vetorial.gpkg"
+D = proj.parent / ("dados_conferencia_livro" if DATA == "2026-11-08" else f"dados_conferencia_livro_{DATA}")
 G = D / GPKG_NOME
 if not G.exists():
     raise SystemExit(f"rode antes o passo 1 (juntar_camadas.py): falta {G}")
@@ -42,7 +48,7 @@ app.initQgis()
 p = QgsProject.instance()
 p.clear()
 p.setCrs(QgsCoordinateReferenceSystem("EPSG:31981"))  # SIRGAS 2000 / UTM 21S, padrão do projeto
-p.setTitle("Uruguaiana — conferência das camadas das figuras pendentes do livro (5.2, 5.4, 9.2, 9.3, 9.4) — 2026-11-08")
+p.setTitle(f"Uruguaiana — conferência das camadas das figuras do livro (5.2, 5.4, 9.2, 9.3, 9.4) — {DATA}")
 p.writeEntryBool("Paths", "/Absolute", False)
 raiz = p.layerTreeRoot()
 
@@ -62,7 +68,7 @@ def vetor(camada, titulo, grupo, texto, filtro=None, ligado=True):
     c.setReadOnly(True)
     p.addMapLayer(c, False)
     n = grupo.addLayer(c); n.setExpanded(False); n.setItemVisibilityChecked(ligado)
-    nota(c, texto + " SOMENTE LEITURA.", f"dados_conferencia_livro/{GPKG_NOME}, camada {camada}" + (f", filtro {filtro}" if filtro else ""))
+    nota(c, texto + " SOMENTE LEITURA.", f"{D.name}/{GPKG_NOME}, camada {camada}" + (f", filtro {filtro}" if filtro else ""))
     return c
 
 
@@ -93,12 +99,18 @@ def categorias(c, campo, pares, borda="#555555"):
 
 
 # ---------------------------------------------------------------- grupos (o primeiro é desenhado por cima)
+# o nome do grupo traz o código dos ativos (A36); o tema de cada figura guarda o nome curto (FIGS, abaixo)
+GRUPOS = {"5.2 pirâmides": "5.2 pirâmides · PD03",
+          "5.4 variação intraurbana": "5.4 variação intraurbana · PD07",
+          "9.2 água por satélite": "9.2 água por satélite · IN19, IN20, IN23, IN32, IN33 (série corrigida A33/A35)",
+          "9.3 comparação de delimitações": "9.3 comparação de delimitações · IN14, IN15, IN16",
+          "9.4 exposição por bairro": "9.4 exposição por bairro · IN10 (e regra pela malha, A36)"}
 g_ref = raiz.addGroup("Referência")
-g52 = raiz.addGroup("5.2 pirâmides")
-g54 = raiz.addGroup("5.4 variação intraurbana")
-g92 = raiz.addGroup("9.2 água por satélite")
-g93 = raiz.addGroup("9.3 comparação de delimitações")
-g94 = raiz.addGroup("9.4 exposição por bairro")
+g52 = raiz.addGroup(GRUPOS["5.2 pirâmides"])
+g54 = raiz.addGroup(GRUPOS["5.4 variação intraurbana"])
+g92 = raiz.addGroup(GRUPOS["9.2 água por satélite"])
+g93 = raiz.addGroup(GRUPOS["9.3 comparação de delimitações"])
+g94 = raiz.addGroup(GRUPOS["9.4 exposição por bairro"])
 g_fundo = raiz.addGroup("Fundo")
 
 # ---------------------------------------------------------------- referência
@@ -129,19 +141,43 @@ categorias(pd07a, "classe_mudanca", list(zip(["perda forte", "perda", "estável"
 ret = vetor("in23_retangulo_area_urbana_sgb", "Retângulo da área urbana do SGB (base de area_km2)", g92,
             "Área urbana que o SGB declara mapear (71,4 km²). O area_km2 das camadas do IN23 é medido aqui dentro, só do lado brasileiro.")
 contorno(ret, "#ffd400", "0.6", "dash")
-in20 = vetor("in20_curva_nivel_area_tabela", "IN20 · curva nível × área alagada (tabela)", g92,
-             "IN20 — pontos da curva crescente nível da régua × área alagada ajustada, antes e depois da cheia de outubro de 2026, "
-             "por sensor e definição (A1, A2). Sem geometria.")
+cur = vetor("a35_curva_nivel_area_corrigida_tabela", "A35 · curva nível × área corrigida — a da figura fig_9-2 (tabela)", g92,
+            "Curva crescente nas três versões (original, sem ponte, sem ponte e margem). A figura do livro usa "
+            "versao = 'sem_ponte_e_margem'. Sem geometria.")
+comp = vetor("a35_componentes_por_cena_tabela", "A35 · inundação em terra por cena: ponte, margem, resto (tabela)", g92,
+             "Uma linha por cena (115): a área gravada partida em sem ligação no domínio, ponte, aterro, margem do rio e resto; "
+             "sem_ponte_e_margem_km2 é o valor da figura. Sem geometria.")
+neq = vetor("a35_nivel_equivalente_corrigido_tabela", "A35 · nível equivalente das manchas, três versões (tabela)", g92,
+            "Nível em que a curva chega à área de cada mancha do SGB, nas três versões. Sem geometria.")
+in20 = vetor("in20_curva_nivel_area_tabela", "IN20 · curva nível × área ANTES das correções A33/A35 (tabela)", g92,
+             "IN20 — curva como registrada no ativo, antes da correção (com ponte e margem). Serve para comparar. Sem geometria.", ligado=False)
+gm = g92.addGroup("A33/A35 · máscaras da correção (ponte, aterro, margem do rio)")
+mp = vetor("a35_mascara_ponte", "A33 · máscara da ponte internacional (eixo ± 50 m)", gm,
+           "Área tirada da inundação em terra: eixo da ponte (OSM) ± 50 m, no domínio.")
+preenchido(mp, "#000000", "#000000", "0.3", 120)
+ma = vetor("a35_mascara_aterro", "A33 · máscara do aterro (acessos ± 30 m)", gm, "Acessos rodoviário e ferroviário até 400 m da cabeceira brasileira.")
+contorno(ma, "#000000", "0.5", "dash")
+mm = vetor("a35_mascara_margem_do_rio", "A35 · margem do rio (rio OSM + 15 m, menos o leito)", gm,
+           "Faixa entre o leito de referência (30/04/2020, 91 cm) e a barranca cheia (rio do OSM alargado em 15 m).")
+preenchido(mm, "#ff9f00", "#7a4a00", "0.2", 110)
+gm.setExpanded(False)
 cam23 = vetor("in23_inundacao_em_terra", "x", g92, "x")  # só para ler as datas
 datas = sorted({(f["data"], f["nivel_regua_cm"]) for f in cam23.getFeatures()})
 p.removeMapLayer(cam23.id())
+# A36: o código IN23 no nome do grupo e dos subgrupos (antes só nas camadas, e os subgrupos levavam só o nome da cena)
+g23 = g92.addGroup(f"IN23 · cheia de outubro de 2026 — {len(datas)} cenas de radar")
 ultima = None
 for data, nivel in datas:
-    sg = g92.addGroup(f"cena {data} · régua {nivel:.0f} cm")
+    sg = g23.addGroup(f"IN23 · cena {data} · régua {nivel:.0f} cm")
     filtro = f"\"data\" = '{data}'"
-    t = vetor("in23_inundacao_em_terra", f"IN23 · inundação em terra {data}", sg,
-              "IN23 — água fora do leito de referência ligada ao rio (Sentinel-1 RTC, 10 m).", filtro)
-    preenchido(t, "#e31a1c", "#e31a1c", "0.2", 150)
+    fc = f"\"data\" = '{data}' AND \"sensor\" = 'sentinel1-rtc'"
+    tc = vetor("a35_inundacao_em_terra_sem_ponte_e_margem", f"IN23 corrigida · inundação em terra sem ponte e margem {data}", sg,
+               "Série corrigida (A33/A35), a da figura fig_9-2: inundação em terra sem a ponte, o aterro e a margem do rio.", fc)
+    preenchido(tc, "#e31a1c", "#e31a1c", "0.2", 160)
+    t = vetor("in23_inundacao_em_terra", f"IN23 · inundação em terra como gravada {data} (antes da correção)", sg,
+              "IN23 — água fora do leito de referência ligada ao rio (Sentinel-1 RTC, 10 m), sem a correção. A diferença para a "
+              "camada corrigida é a ponte e a margem do rio.", filtro, ligado=False)
+    contorno(t, "#e31a1c", "0.4", "dot")
     l = vetor("in23_agua_ligada_ao_rio", f"IN23 · água ligada ao rio {data}", sg,
               "IN23 — toda a água ligada ao leito principal (inclui o rio).", filtro)
     contorno(l, "#00e5ff", "0.4")
@@ -162,9 +198,10 @@ for data, nivel in datas:
              f"dados/imagens_sentinel/{tif.name}")
     sg.setExpanded(False)
     ultima = sg
-for sg in g92.children():  # abre só na cena de maior nível (a do pico de outubro); as outras ficam desligadas
+for sg in g23.children():  # abre só na cena de maior nível (a do pico de outubro); as outras ficam desligadas
     if isinstance(sg, QgsLayerTreeGroup):
         sg.setItemVisibilityChecked(sg is ultima)
+g23.setExpanded(True)
 
 # Pontos cinza da figura 9.2 ("cenas boas já existentes"): IN19 (radar 2017–2024, A25), IN32 (óptico 2017–2024) e IN33
 # (cenas novas 2016–2026, radar e óptico), A26. Um subgrupo por ativo e sensor: a camada filtrada na cena de maior nível
@@ -183,7 +220,12 @@ def subgrupo_cenas(prefixo, ativo, sensor, titulo, descricao):
     preenchido(t, "#ff7f00", "#ff7f00", "0.2", 150)
     l = vetor(f"{prefixo}_agua_ligada_ao_rio", f"{ativo} · água ligada ao rio {d}", g, f"{ativo} — toda a água ligada ao leito principal.", filtro)
     contorno(l, "#00e5ff", "0.4")
-    todas = vetor(f"{prefixo}_inundacao_em_terra", f"{ativo} · inundação em terra, todas as {n_cenas} cenas (tabela)", g,
+    sens = "sentinel1-rtc" if sensor == "radar" else "sentinel2-l2a"
+    tc = vetor("a35_inundacao_em_terra_sem_ponte_e_margem", f"{ativo} corrigida · sem ponte e margem {d}", g,
+               f"{ativo} — a mesma cena na série corrigida (A33/A35), a da figura fig_9-2.", f"\"data\" = '{d}' AND \"sensor\" = '{sens}'")
+    preenchido(tc, "#e31a1c", "#e31a1c", "0.2", 150)
+    # A36: o rótulo "(tabela)" enganava (é camada de polígonos, uma feição por cena)
+    todas = vetor(f"{prefixo}_inundacao_em_terra", f"{ativo} · inundação em terra, todas as {n_cenas} cenas (polígonos; use a tabela de atributos)", g,
                   f"{ativo} — uma feição por cena boa com inundação em terra. Use a tabela de atributos.", ligado=False)
     preenchido(todas, "#ff7f00", "#ff7f00", "0.1", 40)
     if sensor == "radar":
@@ -259,6 +301,20 @@ m94 = vetor("in16_manchas_sgb_cumulativas", "Mancha SGB até 1.252 cm (contorno)
             "\"cota_cm\" = 1252")
 contorno(m94, "#54278f", "0.7")
 t10 = vetor("in10_bairros_expostos_tabela", "IN10 · bairros expostos por cota (tabela)", g94, "IN10, como gravado (cumulativo).")
+# A36: regra (b), bairro pela malha. Produto paralelo; NÃO substitui o IN10 (regra a, setor declarado no endereço)
+d36 = vetor("a36_diferenca_entre_regras_1252", "A36 · diferença entre as regras em 1.252 cm (malha − setor declarado)", g94,
+            "Endereços expostos até 1.252 cm: dif_enderecos_b_menos_a_1252 = regra (b) bairro pela malha − regra (a) setor declarado "
+            "(IN10). Vermelho: o bairro ganha endereços pela malha; azul: perde.", ligado=False)
+d36.setRenderer(QgsGraduatedSymbolRenderer("dif_enderecos_b_menos_a_1252", [
+    QgsRendererRange(lo, hi, QgsFillSymbol.createSimple({"color": cor, "outline_color": "#444444", "outline_width": "0.25"}), rot)
+    for lo, hi, cor, rot in ((-1e6, -10.5, "#2166ac", "perde > 10"), (-10.5, -0.5, "#92c5de", "perde 1–10"), (-0.5, 0.5, "#f7f7f7", "igual"),
+                             (0.5, 10.5, "#f4a582", "ganha 1–10"), (10.5, 1e6, "#b2182b", "ganha > 10"))]))
+rotulo(d36, "if(abs(coalesce(\"dif_enderecos_b_menos_a_1252\", 0)) > 0, \"NM_BAIRRO\" || '\\n' || to_string(\"dif_enderecos_b_menos_a_1252\"), '')",
+       "#000000", 7, prioridade=10)
+tb = vetor("a36_bairros_expostos_pela_malha_tabela", "A36 · bairros expostos por cota, regra pela malha (tabela; NÃO é o IN10)", g94,
+           "Mesmo critério e mesmas cotas do IN10, com o bairro pelo polígono que contém o endereço.", ligado=False)
+tcmp = vetor("a36_setor_declarado_x_malha_tabela", "A36 · setor declarado × malha, por bairro e cota (tabela)", g94,
+             "Comparação das duas regras: diferença em endereços e em população; destaque = mais de 1 % ou de 50 endereços.", ligado=False)
 
 # ---------------------------------------------------------------- fundo (mesma camada registrada no v6)
 sat = QgsRasterLayer("type=xyz&zmin=0&zmax=20&url=https://mt1.google.com/vt/lyrs%3Ds%26x%3D{x}%26y%3D{y}%26z%3D{z}",
@@ -279,7 +335,7 @@ def folhas(g):
 
 def tema(nome, grupo_aberto):
     for g in raiz.children():
-        g.setItemVisibilityChecked(g.name() in ("Referência", "Fundo", grupo_aberto))
+        g.setItemVisibilityChecked(g.name() in ("Referência", "Fundo", GRUPOS[grupo_aberto]))
     p.mapThemeCollection().insert(nome, QgsMapThemeCollection.createThemeFromCurrentState(raiz, QgsLayerTreeModel(raiz)))
     print(nome, "→", sorted(c.name() for c in raiz.checkedLayers()))
 
@@ -289,7 +345,7 @@ for f in FIGS:
     tema(f, f)
 p.mapThemeCollection().applyTheme("9.3 comparação de delimitações", raiz, QgsLayerTreeModel(raiz))
 for g in raiz.children():
-    g.setExpanded(g.name() in FIGS)
+    g.setExpanded(g.name() in GRUPOS.values())
 for c in p.mapLayers().values():
     if isinstance(c, QgsVectorLayer):
         assert c.readOnly(), c.name()

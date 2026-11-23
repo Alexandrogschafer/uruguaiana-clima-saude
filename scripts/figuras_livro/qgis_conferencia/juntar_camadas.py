@@ -13,8 +13,13 @@ na pasta de destino (fora do git). Não toca em portal, painéis nem em projeto 
 - IN10 entra também ligado aos polígonos dos bairros (colunas por cota).
 - Nenhum ponto de endereço (CNEFE) entra no projeto.
 
+Rodada A36: --data põe a data no nome do .gpkg (o de 2026-11-08 não é tocado). Entram também, no 9.2, a série corrigida
+das rodadas A33/A35 (a que a figura gerada por script fig_9-2 usa: sem a ponte, o aterro e a margem do rio, e sem água sem
+ligação no domínio), as máscaras da correção e as tabelas da curva corrigida; no 9.4, a exposição por bairro pela regra
+da malha (produto paralelo da A36, que não substitui o IN10) e a comparação com o setor declarado.
+
 Código IBGE lido de config/area_estudo.geojson (nada fixo de município).
-Uso: .venv/bin/python scripts/figuras_livro/qgis_conferencia/juntar_camadas.py --destino PASTA_NOVA_OU_VAZIA
+Uso: .venv/bin/python scripts/figuras_livro/qgis_conferencia/juntar_camadas.py --destino PASTA_NOVA_OU_VAZIA [--data AAAA-MM-DD]
 """
 from __future__ import annotations
 
@@ -37,7 +42,7 @@ from recorte_municipio import carregar_area_estudo  # noqa: E402  referência ú
 CRS = "EPSG:31981"  # SIRGAS 2000 / UTM 21S, padrão do projeto: área e sobreposição medidas em metros
 ATIVOS = ("PD03", "PD07", "IN10", "IN14", "IN15", "IN16", "IN19", "IN20", "IN23", "IN32", "IN33")
 # IN19 (A25), IN32 e IN33 (A26): os pontos cinza da figura 9.2 (radar e óptico 2017–2024 na área urbana; cenas novas 2016–2026)
-NOME_GPKG = "conferencia-livro_varias-fontes_2026-11-08_vetorial.gpkg"
+NOME_GPKG = "conferencia-livro_varias-fontes_{data}_vetorial.gpkg"  # rodada A36: a data vem de --data
 
 P = RAIZ / "data" / "processed"
 ARQ = {
@@ -48,6 +53,18 @@ ARQ = {
     "areas_risco": P / "conferencia_fontes_inundacao" / "populacao-areas-de-risco_ibge_2018_recorte-municipio.gpkg",
     "fepam": P / "conferencia_fontes_inundacao" / "area-diretamente-atingida_fepam_2024-05_recorte-municipio-e-vizinhos.gpkg",
     "retangulo_sgb": P / "agua_observada_sentinel_area_urbana" / "area-urbana_sgb_2023_retangulo.gpkg",
+}
+# A36: série corrigida (A33/A35) e regra de bairro pela malha (A36). Derivados dos ativos IN19/IN23/IN32/IN33 e IN10;
+# não têm código próprio no registro
+COR = P / "agua_observada_sentinel_corrigida"
+ARQ_A36 = {
+    "serie_corrigida": COR / "agua-observada-corrigida-area-urbana_sentinel_2016-2026_10m.gpkg",
+    "mascaras": COR / "mascaras-ponte-aterro-margem_osm-sentinel_atual_10m.gpkg",
+    "componentes": COR / "componentes-da-inundacao-em-terra_sentinel_2016-2026_cena.csv",
+    "curva_corrigida": COR / "curva-nivel-x-area-corrigida_sentinel-ana_2016-2026_ponto.csv",
+    "nivel_equivalente": COR / "nivel-equivalente-das-manchas-corrigido_sentinel-sgb_2016-2026_cota.csv",
+    "in10_pela_malha": P / "exposicao_inundacao" / "bairros-expostos-por-cota-pela-malha_sgb-ibge-cnefe_2022_bairro.csv",
+    "in10_regras": P / "exposicao_inundacao" / "bairros-expostos-por-cota-setor-declarado-x-malha_sgb-ibge-cnefe_2022_bairro-cota.csv",
 }
 
 
@@ -100,9 +117,14 @@ def cumulativas(cotas: gpd.GeoDataFrame, lim) -> tuple[gpd.GeoDataFrame, dict]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--destino", required=True, type=Path, help="pasta de dados do projeto do QGIS (nova ou vazia)")
+    ap.add_argument("--data", default=datetime.now().date().isoformat(), help="data no nome do .gpkg (AAAA-MM-DD)")
     a = ap.parse_args()
     dest = a.destino
-    gpkg = dest / NOME_GPKG
+    nome_gpkg = NOME_GPKG.format(data=a.data)
+    gpkg = dest / nome_gpkg
+    for k, arq in ARQ_A36.items():
+        if not arq.exists():
+            raise FileNotFoundError(f"{k}: {arq}")
     if gpkg.exists():
         raise SystemExit(f"já existe, não sobrescrevo: {gpkg}")
     dest.mkdir(parents=True, exist_ok=True)
@@ -148,6 +170,16 @@ def main() -> None:
             g = gpd.read_file(arq, layer=cam).to_crs(CRS)
             g["area_km2_geometria_inteira"] = g.area / 1e6
             gravar(gpkg, f"{pref}_{cam}", g, reg)
+
+    # A33/A35: série corrigida (a versão do livro é "sem ponte e margem") e máscaras; uma feição por cena
+    for cam in ("inundacao_em_terra_sem_ponte_e_margem", "inundacao_em_terra_sem_ponte"):
+        g = gpd.read_file(ARQ_A36["serie_corrigida"], layer=cam).to_crs(CRS)
+        gravar(gpkg, f"a35_{cam}", g, reg)
+    for cam in ("ponte", "aterro", "margem_do_rio"):
+        gravar(gpkg, f"a35_mascara_{cam}", gpd.read_file(ARQ_A36["mascaras"], layer=cam).to_crs(CRS), reg)
+    gravar(gpkg, "a35_componentes_por_cena_tabela", sem_geometria(pd.read_csv(ARQ_A36["componentes"])), reg)
+    gravar(gpkg, "a35_curva_nivel_area_corrigida_tabela", sem_geometria(pd.read_csv(ARQ_A36["curva_corrigida"])), reg)
+    gravar(gpkg, "a35_nivel_equivalente_corrigido_tabela", sem_geometria(pd.read_csv(ARQ_A36["nivel_equivalente"])), reg)
 
     # ------------------------------------------------ 9.3 delimitações (IN14, IN15, IN16)
     cotas = gpd.read_file(ARQ["cotas"], layer="cotas_inundacao").to_crs(CRS)
@@ -217,15 +249,22 @@ def main() -> None:
     sem_poligono = sorted(set(t10.bairro) - set(bai.NM_BAIRRO))
     b10["na_tabela_in10"] = b10.bairro.notna()
     gravar(gpkg, "in10_bairros_expostos_por_cota", b10.drop(columns="bairro"), reg)
+    # A36: regra (b), bairro pela malha (produto paralelo, NÃO substitui o IN10), e a comparação das duas regras
+    gravar(gpkg, "a36_bairros_expostos_pela_malha_tabela", sem_geometria(pd.read_csv(ARQ_A36["in10_pela_malha"])), reg)
+    cmp = pd.read_csv(ARQ_A36["in10_regras"])
+    gravar(gpkg, "a36_setor_declarado_x_malha_tabela", sem_geometria(cmp), reg)
+    c1252 = cmp[cmp.cota_cm == 1252].drop(columns="cota_cm").add_suffix("_1252").rename(columns={"bairro_1252": "bairro"})
+    b36 = bai.merge(c1252, left_on="NM_BAIRRO", right_on="bairro", how="left").drop(columns="bairro")
+    gravar(gpkg, "a36_diferenca_entre_regras_1252", b36, reg)
 
     # ------------------------------------------------ metadados (irmão .json)
     meta = {
-        "produto": NOME_GPKG,
+        "produto": nome_gpkg,
         "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "codigo_ibge": cod, "crs": CRS, "status": "apoio à conferência no QGIS (rodadas A24 a A26)",
+        "codigo_ibge": cod, "crs": CRS, "status": "apoio à conferência no QGIS (rodadas A24 a A26; A36: série corrigida e regra de bairro pela malha)",
         "script": str(Path(__file__).relative_to(RAIZ)),
         "ativos": {k: {"nome": v["nome"], "arquivos": [str(a.relative_to(RAIZ)) for a in v["arquivos"]]} for k, v in ativos.items()},
-        "camadas_de_origem": {k: str(v.relative_to(RAIZ)) for k, v in ARQ.items()},
+        "camadas_de_origem": {k: str(v.relative_to(RAIZ)) for k, v in {**ARQ, **ARQ_A36}.items()},
         "transformacao": "reprojeção para EPSG:31981; manchas SGB cumulativas (união das cotas <= X) recortadas no limite; "
                          "setorização SGB e áreas de risco IBGE filtradas pelo código do município, buffer(0); FEPAM recortada "
                          "no limite e, na linha 'na cidade', nos setores 2022 urbanos do distrito-sede; IN10 ligado aos bairros pelo nome; "
@@ -235,7 +274,7 @@ def main() -> None:
         "camadas": reg,
         "fora_do_git": "derivado de data/processed/ (ignorado); não publicar",
     }
-    (dest / NOME_GPKG).with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    (dest / nome_gpkg).with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     print("ok;", len(reg), "camadas; bairros da IN10 sem polígono:", sem_poligono)
 
 
