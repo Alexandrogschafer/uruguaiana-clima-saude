@@ -370,66 +370,170 @@ def fig_8_4(saida):
 
 
 # ---------------------------------------------------------------- 3.4 esquema do zero da régua
-def fig_3_4(saida):
+# Rodada A44: esquema de dupla escala. Um eixo central de régua (cm) e dois eixos de altitude, um por
+# zero, na MESMA escala; como o eixo vertical é a régua, a mesma altitude cai 83,3 cm mais baixo no
+# eixo do zero dos estudos — o deslocamento aparece na geometria. A conversão está em zero_regua.py
+# (zero e leitura de 1983 são parâmetros; toda altitude volta com o zero e a procedência).
+# A cota de 53 m do Plano Diretor entra como valor de texto (Art. 97); a camada cota_53m (Mapa 10)
+# existe mas está bloqueada para publicação e não é lida nem desenhada.
+COTA_PLANO_DIRETOR_M = 53.0
+COTAS_OPERACIONAIS_CM = {"alerta": 750, "inundação": 850}
+# valores conferidos na rodada A43; a figura para se o código não os reproduzir
+CONFERENCIA_3_4 = {("sgb", 1356): 52.19, ("sgb", 1358): 52.21, ("estudos", 1356): 53.02, ("estudos", 1358): 53.04,
+                   ("53m", "sgb"): 1437, ("53m", "estudos"): 1354, "dif_cm": 83.3}
+
+
+def _conferir_3_4(estacao):
+    import zero_regua as Z
+    erros = []
+    for (zero, cm), esperado in [(k, v) for k, v in CONFERENCIA_3_4.items() if isinstance(k, tuple) and k[0] != "53m"]:
+        obtido = round(Z.altitude_da_regua(cm, zero, estacao)["altitude_m"], 2)
+        if obtido != esperado:
+            erros.append(f"{zero} {cm} cm: {obtido} m, esperado {esperado} m")
+    for zero in ("sgb", "estudos"):
+        obtido = round(Z.regua_da_altitude(COTA_PLANO_DIRETOR_M, zero, estacao)["cota_cm"])
+        if obtido != CONFERENCIA_3_4[("53m", zero)]:
+            erros.append(f"53 m pelo zero {zero}: {obtido} cm, esperado {CONFERENCIA_3_4[('53m', zero)]} cm")
+    if round(Z.diferenca_zeros_cm(estacao=estacao), 1) != CONFERENCIA_3_4["dif_cm"]:
+        erros.append(f"diferença dos zeros {Z.diferenca_zeros_cm(estacao=estacao):.1f} cm")
+    if erros:
+        raise ValueError("figura 3.4: valores não fecham com a conferência da A43 — " + "; ".join(erros))
+
+
+def fig_3_4(saida, leitura_1983: str = "media_diaria", estacao: str = "77150000"):
     import matplotlib.patches as mpatches
-    from matplotlib.ticker import FuncFormatter, MultipleLocator
-    z_sgb, z_ant, cheia = 38.627, 39.46, 13.58
-    pd_cota = 53.0
-    fig, ax = E.nova_figura(10)
-    ax.grid(False)
-    ax.set_ylim(36.9, 54.6)
-    ax.set_xlim(0, 10)
-    ax.set_xticks([])
-    ax.spines["bottom"].set_visible(False)
-    ax.set_ylabel("Altitude (m acima do nível do mar)")
-    ax.yaxis.set_major_locator(MultipleLocator(1))
-    ax.tick_params(axis="y", length=2.5)
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: E.num(v, 0) if v >= 38 else ""))
-    larg = 0.5
+    import zero_regua as Z
+    if estacao == "77150000":
+        _conferir_3_4(estacao)
+    zeros = {"sgb": Z.ZEROS_REGUA[estacao]["sgb"], "estudos": Z.ZEROS_REGUA[estacao]["estudos"]}
+    principal = Z.leitura_1983(leitura_1983, estacao)
+    outra = Z.leitura_1983("leitura_17h" if leitura_1983 == "media_diaria" else "media_diaria", estacao)
+    pico, pico2 = principal["cota_cm"], outra["cota_cm"]
+    alt = {z: Z.altitude_da_regua(pico, z, estacao) for z in zeros}
+    alt2 = {z: Z.altitude_da_regua(pico2, z, estacao) for z in zeros}
+    pd53 = {z: Z.regua_da_altitude(COTA_PLANO_DIRETOR_M, z, estacao) for z in zeros}
+    dif = Z.diferenca_zeros_cm(estacao=estacao)
 
-    def regua(x, zero, cor, titulo, mk):
-        ax.add_patch(mpatches.Rectangle((x, zero), larg, 14.2, facecolor="white", edgecolor=cor, lw=1.0, zorder=3))
-        for m in range(0, 15):
-            ax.plot([x + larg - (0.4 if m % 5 == 0 else 0.25), x + larg], [zero + m] * 2, color=cor, lw=0.7, zorder=4)
-            if m % 2 == 0:
-                ax.text(x - 0.07, zero + m, f"{m}", fontsize=E.TAM_TEXTO - 2.5, color=cor, va="center", ha="right", zorder=4)
-        ax.plot([x, x + larg + 0.2], [zero, zero], color=cor, lw=1.4, zorder=5)
-        ax.plot(x + larg / 2, zero, marker=mk, color=cor, markersize=5, zorder=6)
-        alt = zero + cheia
-        ax.plot([x - 0.2, x + larg + 0.2], [alt, alt], color=cor, lw=1.4, ls="--", zorder=5)
-        ax.plot(x + larg / 2, alt, marker=mk, color=cor, markersize=5, markerfacecolor="white", zorder=6)
-        ax.text(x + larg / 2, 37.0, titulo, ha="center", va="bottom", fontsize=E.TAM_TEXTO - 1.5, color=cor)
-        ax.text(x - 0.45, zero + 7, "metros na régua", rotation=90, ha="center", va="center", fontsize=E.TAM_TEXTO - 2.5, color=cor)
-        return alt
+    fig, axs = E.nova_figura(12, mosaico=[["geral", "zoom"]], width_ratios=[1.45, 1.0], rodape_cm=2.4)
+    XL, XC, XR = 1.8, 5.0, 8.2  # eixo do zero SGB, régua, eixo do zero dos estudos
+    cor = {"sgb": C["primaria"], "estudos": C["laranja"]}
+    mk = {"sgb": "o", "estudos": "s"}
+    x_eixo = {"sgb": XL, "estudos": XR}
+    tz = E.TAM_TEXTO - 2.5
+    cab = {"sgb": "SGB/CPRM, GNSS,\ndatum de Imbituba (2024)", "estudos": "estudos anteriores,\norigem não declarada"}
 
-    x1, x2 = 1.6, 5.6
-    a1 = regua(x1, z_sgb, C["primaria"], "zero medido pelo SGB", "o")
-    a2 = regua(x2, z_ant, C["laranja"], "zero usado nos estudos anteriores", "s")
-    dx = larg + 0.3
-    ax.text(x1 + dx, z_sgb, f"zero = {E.num(z_sgb, 3)} m", ha="left", va="center", fontsize=E.TAM_TEXTO - 1, color=C["primaria"])
-    ax.text(x2 + dx, z_ant, f"zero = {E.num(z_ant, 2)} m", ha="left", va="center", fontsize=E.TAM_TEXTO - 1, color=C["laranja"])
-    # diferença entre os zeros: chave vertical à esquerda da segunda régua
-    xb = x2 - 0.75
-    ax.plot([xb, xb], [z_sgb, z_ant], color=C["tinta2"], lw=0.8)
-    for yy in (z_sgb, z_ant):
-        ax.plot([xb - 0.06, xb + 0.06], [yy, yy], color=C["tinta2"], lw=0.8)
-    ax.text(xb - 0.1, (z_sgb + z_ant) / 2, f"{E.num(100 * (z_ant - z_sgb), 0)} cm", ha="right", va="center",
-            fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"])
-    ax.text(x1 + dx, a1, f"cheia de 1983: {E.milhar(round(cheia * 100))} cm na régua\n→ {E.num(a1, 2)} m de altitude",
-            ha="left", va="center", fontsize=E.TAM_TEXTO - 1, color=C["primaria"])
-    ax.text(x2 + dx, a2 - 0.25, f"a mesma leitura (1.358 cm)\n→ {E.num(a2, 2)} m de altitude", ha="left", va="top",
-            fontsize=E.TAM_TEXTO - 1, color=C["laranja"])
-    ax.axhline(pd_cota, xmin=0.05, xmax=0.99, color=C["tinta"], lw=0.8, ls=":", zorder=2)
-    ax.text(0.25, pd_cota + 0.15, "cota de 53 m citada no Plano Diretor\n(referência de texto, sem camada)", ha="left",
-            va="bottom", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
-    ax.text(9.9, 45.2, "A régua mede a altura do rio a partir\nde um zero fixo; somar o zero à leitura\n"
-                       "dá a altitude da água. Com o zero dos\nestudos anteriores, a cheia de 1983\n"
-                       f"chega a {E.num(a2, 2)} m, junto da cota de 53 m;\ncom o zero do SGB, a {E.num(a1, 2)} m.",
-            ha="right", va="center", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"], linespacing=1.3)
-    E.rodape(fig, "Esquema sem escala horizontal. Valores: SGB (2023), zero da estação 77150000; estudos anteriores; "
-                  "ANA (cheia de 1983); Plano Diretor (cota citada).")
-    return fig, {"produto": [], "fonte": "Valores: SGB (2023), zero da régua da estação 77150000 (38,627 m); estudos anteriores (39,46 m); ANA, HidroWeb (cheia de 1983, 1.358 cm); Plano Diretor de Uruguaiana (cota de 53 m, citada em texto)",
-                 "ativos": "IN04 (livre); cota do Plano Diretor citada como texto, sem camada"}
+    def eixos(ax, y0, y1, passo_cm, rot_cm, passo_m, rot_m, casas_m, tam):
+        ax.set_xlim(0, 10)
+        ax.axis("off")
+        ax.plot([XC, XC], [y0, y1], color=C["tinta"], lw=1.1, zorder=3)
+        for cm in np.arange(np.ceil(y0 / passo_cm) * passo_cm, y1 + 1e-6, passo_cm):
+            ax.plot([XC - 0.12, XC + 0.12], [cm, cm], color=C["tinta"], lw=0.6, zorder=3)
+            if abs(cm / rot_cm - round(cm / rot_cm)) < 1e-6:
+                ax.text(XC + 0.2, cm, E.milhar(cm), fontsize=tam, color=C["tinta"], va="center", ha="left", zorder=4)
+        for z, x in x_eixo.items():
+            ax.plot([x, x], [y0, y1], color=cor[z], lw=1.1, zorder=3)
+            zm = zeros[z]["zero_m"]
+            lado = -1 if z == "sgb" else 1
+            for k in range(int(np.ceil((zm + y0 / 100) / passo_m - 1e-9)), int(np.floor((zm + y1 / 100) / passo_m + 1e-9)) + 1):
+                m = k * passo_m
+                y = (m - zm) * 100
+                ax.plot([x, x + lado * 0.14], [y, y], color=cor[z], lw=0.6, zorder=3)
+                if abs(m / rot_m - round(m / rot_m)) < 1e-6:
+                    ax.text(x + lado * 0.22, y, E.num(m, casas_m), fontsize=tam, color=cor[z], va="center",
+                            ha="right" if z == "sgb" else "left", zorder=4)
+
+    def cabecalhos(ax, y, curto):
+        ax.text(XC, y, "Régua\n(cm)", ha="center", va="bottom", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"],
+                fontweight="bold", linespacing=1.1)
+        for z, x in x_eixo.items():
+            casas = 3 if z == "sgb" else 2
+            t = f"Altitude (m)\nzero {E.num(zeros[z]['zero_m'], casas)} m" + ("" if curto else "\n" + cab[z])
+            ax.text(x, y, t, ha="center", va="bottom", fontsize=E.TAM_TEXTO - 2, color=cor[z], linespacing=1.1,
+                    fontweight="bold")
+
+    # ---------------- painel geral, 0 a 1.500 cm
+    ax = axs["geral"]
+    eixos(ax, 0, 1500, 100, 500, 1.0, 1.0, 0, E.TAM_TEXTO - 2)
+    ax.set_ylim(-30, 1800)
+    cabecalhos(ax, 1545, curto=False)
+    for z, x in x_eixo.items():
+        ax.plot(x, 0, marker=mk[z], color=cor[z], markersize=4, zorder=5)
+    for nome, cm in COTAS_OPERACIONAIS_CM.items():  # cotas operacionais: valem para qualquer zero
+        ax.plot([XL, XR], [cm, cm], color=C["contexto"], lw=0.7, ls=":", zorder=2)
+        ax.text(XC - 0.15, cm + 12, f"{nome} {E.milhar(cm)} cm", ha="right", va="bottom", fontsize=tz, color=C["tinta2"])
+    ax.plot([XL, XR], [pico, pico], color=C["tinta"], lw=1.3, zorder=4)
+    ax.text(XC + 0.15, pico - 25, f"pico de 1983: {E.milhar(pico)} cm", ha="left", va="top", fontsize=tz,
+            color=C["tinta"], fontweight="bold")
+    for z, x in x_eixo.items():
+        ax.plot(x, pico, marker=mk[z], color=cor[z], markersize=4.5, zorder=6)
+        ax.plot(x, pd53[z]["cota_cm"], marker="D", color="white", markeredgecolor=C["tinta"], markersize=4, zorder=7)
+    ax.plot([XL, XR], [pd53["sgb"]["cota_cm"], pd53["estudos"]["cota_cm"]], color=C["tinta2"], lw=0.7, ls="--", zorder=3)
+    ax.text(XL + 0.2, pd53["sgb"]["cota_cm"] + 15, "53 m", ha="left", va="bottom", fontsize=tz, color=C["tinta2"])
+    ax.text(XR - 0.2, pd53["estudos"]["cota_cm"] + 25, "53 m", ha="right", va="bottom", fontsize=tz, color=C["tinta2"])
+    ax.add_patch(mpatches.Rectangle((XL - 0.95, 1325), (XR - XL) + 1.9, 135, facecolor="none", edgecolor=C["base"], lw=0.6, zorder=1))
+    ax.text(XR + 1.0, 1392, "ampliado\nao lado", ha="left", va="center", fontsize=tz, color=C["tinta2"])
+    # deslocamento entre os zeros: o zero dos estudos, lido no eixo do SGB, fica 83,3 cm acima do zero do SGB
+    ax.annotate("", xy=(XL + 0.35, 0), xytext=(XL + 0.35, dif), arrowprops=dict(arrowstyle="<->", color=C["tinta2"], lw=0.7))
+    ax.plot([XL, XL + 0.45], [dif, dif], color=C["tinta2"], lw=0.5, ls=":")
+    ax.text(XL + 0.55, dif / 2, f"o zero dos estudos\nfica {E.num(dif, 1)} cm acima\ndo zero do SGB",
+            ha="left", va="center", fontsize=tz, color=C["tinta2"], linespacing=1.1)
+    ax.text((XC + XR) / 2 + 0.15, 235,
+            "A mesma altitude cai\n83,3 cm mais baixo na\nrégua do lado dos estudos:\nveja o tracejado do 53 m.\n\n"
+            "O 53 m do Plano Diretor\né o contorno da zona de\nrisco (LC 3/2014, Art. 97);\nnenhuma fonte o descreve\n"
+            "como cota da cheia de 1983.",
+            ha="center", va="center", fontsize=tz, color=C["tinta2"], linespacing=1.15)
+
+    # ---------------- painel ampliado, 1.330 a 1.460 cm
+    az = axs["zoom"]
+    eixos(az, 1330, 1460, 10, 20, 0.1, 0.2, 1, tz)
+    az.set_ylim(1318, 1510)
+    cabecalhos(az, 1470, curto=True)
+    az.plot([XL, XR], [pico, pico], color=C["tinta"], lw=1.3, zorder=4)
+    az.plot([XL, XR], [pico2, pico2], color=C["tinta"], lw=0.7, ls=(0, (2, 1.5)), zorder=4)
+    az.plot([XL, XR], [pd53["sgb"]["cota_cm"], pd53["estudos"]["cota_cm"]], color=C["tinta2"], lw=0.7, ls="--", zorder=3)
+    for z, x in x_eixo.items():
+        az.plot(x, pico, marker=mk[z], color=cor[z], markersize=4.5, zorder=6)
+        az.plot(x, pico2, marker=mk[z], color=cor[z], markersize=3, markerfacecolor="white", zorder=6)
+        az.plot(x, pd53[z]["cota_cm"], marker="D", color="white", markeredgecolor=C["tinta"], markersize=4.5, zorder=7)
+    az.text(XL + 0.2, pico - 5, f"{E.num(alt['sgb']['altitude_m'], 2)} m", ha="left", va="top", fontsize=tz,
+            color=C["primaria"], fontweight="bold")
+    az.text(XR - 0.2, pico - 5, f"{E.num(alt['estudos']['altitude_m'], 2)} m", ha="right", va="top", fontsize=tz,
+            color=C["laranja"], fontweight="bold")
+    az.text(XC - 0.15, pico2 + 4, f"{E.milhar(pico2)} (17h)", ha="right", va="bottom", fontsize=tz - 0.5, color=C["tinta2"])
+    az.text(XC - 0.15, pico - 5, f"{E.milhar(pico)} (média)", ha="right", va="top", fontsize=tz - 0.5, color=C["tinta"])
+    # 53 m: +81 cm do lado do SGB, −2 cm do lado dos estudos
+    az.annotate("", xy=(XL + 0.45, pico), xytext=(XL + 0.45, pd53["sgb"]["cota_cm"]),
+                arrowprops=dict(arrowstyle="<->", color=C["primaria"], lw=0.7))
+    az.text(XL + 0.6, (pico + pd53["sgb"]["cota_cm"]) / 2, f"53 m =\n{E.milhar(round(pd53['sgb']['cota_cm']))} cm,\n"
+            f"{E.num(pd53['sgb']['cota_cm'] - pico, 0)} cm\nacima do\npico", ha="left", va="center", fontsize=tz,
+            color=C["primaria"], linespacing=1.1)
+    az.text(XR - 0.2, pd53["estudos"]["cota_cm"] + 22, f"53 m =\n{E.milhar(round(pd53['estudos']['cota_cm']))} cm,\n"
+            f"{E.num(pico - pd53['estudos']['cota_cm'], 0)} cm abaixo\ndo pico", ha="right", va="bottom", fontsize=tz,
+            color=C["laranja"], linespacing=1.1)
+
+    linhas_txt = [
+        f"Pico de 19/07/1983 — {principal['descricao'].split(' de ')[0]} {E.milhar(pico)} cm: "
+        f"{E.num(alt['sgb']['altitude_m'], 2)} m pelo zero do SGB · {E.num(alt['estudos']['altitude_m'], 2)} m pelo zero dos estudos.",
+        f"{outra['descricao'].split(' de ')[0].capitalize()} {E.milhar(pico2)} cm (mesmo dia): {E.num(alt2['sgb']['altitude_m'], 2)} m · "
+        f"{E.num(alt2['estudos']['altitude_m'], 2)} m — os 2 cm de diferença vêm só da escolha da leitura.",
+        f"Cota de 53 m do Plano Diretor na régua: {E.milhar(round(pd53['sgb']['cota_cm']))} cm pelo zero do SGB "
+        f"({E.num(pd53['sgb']['cota_cm'] - pico, 0)} cm acima do pico) · {E.milhar(round(pd53['estudos']['cota_cm']))} cm pelo zero "
+        f"dos estudos ({E.num(pico - pd53['estudos']['cota_cm'], 0)} cm abaixo do pico).",
+        "Alerta (750 cm) e inundação (850 cm) são leituras de régua e não dependem do zero.",
+    ]
+    fig.text(0.012, 0.088, "\n".join(linhas_txt), ha="left", va="bottom", fontsize=E.TAM_TEXTO - 2.3, color=C["tinta"],
+             linespacing=1.35, wrap=False)
+    E.rodape(fig, "Esquema; escala vertical única nos três eixos. Fontes: ANA, HidroWeb, estação 77150000 (19/07/1983); SGB, nota técnica\n"
+                  "de 2024 (zero 38,627 m); Aimon (2017) (zero de 39,46 m, implícito); Plano Diretor de Uruguaiana, LC 3/2014, Art. 97 (53 m).")
+    meta_conv = {z: {k: alt[z][k] for k in ("altitude_m", "zero_m", "procedencia_zero")} for z in alt}
+    logging.getLogger("figuras_livro").info("3.4: leitura %s (%d cm); conversões %s", leitura_1983, pico, meta_conv)
+    return fig, {"produto": [],
+                 "fonte": "Esquema. ANA, HidroWeb, estação 77150000 (cheia de 19/07/1983: média diária 1.356 cm; leitura das 17h "
+                          "1.358 cm); SGB, nota técnica de 2024, zero da régua 38,627 m (GNSS, datum de Imbituba); zero de 39,46 m "
+                          "implícito em estudos anteriores (Aimon, 2017), sem origem declarada; Plano Diretor de Uruguaiana, LC 3/2014, "
+                          "Art. 97 (cota de 53 m, contorno da zona de risco)",
+                 "ativos": "IN04 (livre); cota de 53 m do Plano Diretor citada como valor de texto — a camada cota_53m (Mapa 10) "
+                           "existe, mas está bloqueada para publicação e não é desenhada"}
 
 
 # ================================================================ rodada A21
