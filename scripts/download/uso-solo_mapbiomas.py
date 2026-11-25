@@ -72,19 +72,44 @@ partir de TODOS os metadados de ano encontrados em data/raw/raster/ (não
 só os anos processados nesta chamada) — assim ela reflete o estado atual
 completo dos dados baixados.
 
+Regras de coleta (rodada A73)
+-----------------------------
+Desde a rodada A73 o raster remoto não é mais lido pelo /vsicurl/ do GDAL,
+que dispara requisições em rajada sem pausa e com o agente do GDAL. A leitura
+passa por ArquivoRemotoPausado: objeto-arquivo Python entregue ao rasterio
+(parâmetro `opener`), que lê o COG em blocos de 1 MiB por HTTP Range, junta
+blocos contíguos numa requisição só e guarda os blocos já lidos. Todas as
+requisições saem da mesma SessaoPausada: pausa mínima de PAUSA_S = 2 s,
+agente identificado (HEADERS), robots.txt do servidor consultado antes
+(404/410 = inexistente, sem restrição, RFC 9309; regra que proíba o raster,
+5xx ou tempo esgotado param a coleta). Resposta que não seja 206 a um pedido
+de faixa também para a coleta (não há nova tentativa automática).
+
+Série anual (rodada A73)
+------------------------
+Com --serie-anual, a tabela de TODOS os anos em disco vai para um produto
+separado (CAMINHO_SERIE_ANUAL_DEFAULT) e a tabela de nove anos não é tocada.
+A tabela de nove anos passou a conter só os anos de ANOS_SERIE_DEFAULT,
+mesmo que haja mais anos em disco, para não mudar de conteúdo quando a série
+anual é baixada.
+
 Uso:
     python scripts/download/uso-solo_mapbiomas.py
+    python scripts/download/uso-solo_mapbiomas.py --anos 1986,1987 --serie-anual
     python scripts/download/uso-solo_mapbiomas.py --anos 2023
     python scripts/download/uso-solo_mapbiomas.py --anos 1985,2024 --forcar
 """
 
 import argparse
+import io
 import json
 import logging
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.robotparser import RobotFileParser
 
 import numpy as np
 import pandas as pd
@@ -108,9 +133,16 @@ URL_BASE = f"https://storage.googleapis.com/mapbiomas-public/initiatives/brasil/
 URL_LEGENDA = "https://brasil.mapbiomas.org/wp-content/uploads/sites/4/2025/08/Codigos-da-legenda-colecao-10.zip"
 URL_COLECAO_INFO = "https://brasil.mapbiomas.org/en/map/colecao-10/"
 
+PAUSA_S = 2.0  # regra de coleta do projeto: pausa mínima entre requisições ao mesmo servidor
+TAMANHO_BLOCO = 1 << 20  # 1 MiB por bloco lido do COG remoto
+URL_ROBOTS = "https://storage.googleapis.com/robots.txt"
+
 CAMINHO_SAIDA_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "raster"
 CAMINHO_TABELA_SERIE_DEFAULT = (
     Path(__file__).resolve().parents[2] / "data" / "processed" / "uso-solo_mapbiomas_serie-temporal_area-por-classe.csv"
+)
+CAMINHO_SERIE_ANUAL_DEFAULT = (
+    Path(__file__).resolve().parents[2] / "data" / "processed" / "uso-solo_mapbiomas-area-por-classe_1985-2024_anual.csv"
 )
 PADRAO_NOME_RASTER = re.compile(r"^uso-solo_mapbiomas_(\d{4})_30m\.json$")
 
@@ -163,6 +195,114 @@ LEGENDA_CLASSES = {
 CODIGO_FORA_POLIGONO = 0
 
 
+class Recusa(RuntimeError):
+    """O servidor recusou, falhou ou o robots.txt não permite: a coleta para aqui."""
+
+
+class SessaoPausada(requests.Session):
+    """Sessão que garante PAUSA_S entre requisições e conta o que foi pedido."""
+
+    def __init__(self):
+        super().__init__()
+        self.headers.update(HEADERS)
+        self._ultima = 0.0
+        self.n = 0
+        self.bytes = 0
+
+    def request(self, method, url, **kw):
+        espera = PAUSA_S - (time.monotonic() - self._ultima)
+        if espera > 0:
+            time.sleep(espera)
+        kw.setdefault("timeout", 60)
+        try:
+            resposta = super().request(method, url, **kw)
+            self.bytes += len(resposta.content or b"")
+            return resposta
+        finally:
+            self._ultima = time.monotonic()
+            self.n += 1
+
+
+def checar_robots(sessao: SessaoPausada) -> dict:
+    """Consulta o robots.txt do bucket; para a coleta se ele proibir o raster ou não responder."""
+    try:
+        r = sessao.get(URL_ROBOTS)
+    except requests.RequestException as erro:
+        raise Recusa(f"robots.txt sem resposta ({URL_ROBOTS}): {erro}") from erro
+    info = {"url": URL_ROBOTS, "http": r.status_code,
+            "quando_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if r.status_code in (404, 410):
+        info["interpretacao"] = "robots.txt inexistente (HTTP 4xx): sem restrição (RFC 9309)"
+        return info
+    if r.status_code != 200:
+        raise Recusa(f"robots.txt respondeu HTTP {r.status_code}")
+    rp = RobotFileParser()
+    rp.parse(r.text.splitlines())
+    if not rp.can_fetch(HEADERS["User-Agent"], montar_url(ANO_MAX)):
+        raise Recusa("robots.txt proíbe o caminho do raster para este agente")
+    info["interpretacao"] = "robots.txt lido; o caminho do raster é permitido para este agente"
+    return info
+
+
+class ArquivoRemotoPausado(io.RawIOBase):
+    """Arquivo remoto lido por HTTP Range em blocos, pela SessaoPausada.
+
+    Blocos contíguos que faltam saem numa requisição só; os blocos lidos ficam
+    em `cache` (compartilhado entre aberturas do mesmo arquivo), para que o
+    GDAL possa reabrir ou reler o cabeçalho sem nova requisição.
+    """
+
+    def __init__(self, url: str, tamanho: int, sessao: SessaoPausada, cache: dict):
+        super().__init__()
+        self.url, self.size, self.sessao, self.cache = url, tamanho, sessao, cache
+        self.pos = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        base = {0: 0, 1: self.pos, 2: self.size}[whence]
+        self.pos = base + offset
+        return self.pos
+
+    def tell(self) -> int:
+        return self.pos
+
+    def _buscar(self, b0: int, b1: int) -> None:
+        ini, fim = b0 * TAMANHO_BLOCO, min((b1 + 1) * TAMANHO_BLOCO, self.size) - 1
+        try:
+            r = self.sessao.get(self.url, headers={"Range": f"bytes={ini}-{fim}"})
+        except requests.RequestException as erro:
+            raise Recusa(f"falha de rede em {self.url} ({ini}-{fim}): {erro}") from erro
+        if r.status_code != 206:
+            raise Recusa(f"pedido de faixa respondeu HTTP {r.status_code} em {self.url}")
+        dados = r.content
+        for b in range(b0, b1 + 1):
+            off = (b - b0) * TAMANHO_BLOCO
+            self.cache[b] = dados[off: off + TAMANHO_BLOCO]
+
+    def readinto(self, buf) -> int:
+        if self.pos >= self.size:
+            return 0
+        n = min(len(buf), self.size - self.pos)
+        b0, b1 = self.pos // TAMANHO_BLOCO, (self.pos + n - 1) // TAMANHO_BLOCO
+        faltam = [b for b in range(b0, b1 + 1) if b not in self.cache]
+        while faltam:  # junta blocos contíguos que faltam numa requisição só
+            ini = fim = faltam.pop(0)
+            while faltam and faltam[0] == fim + 1:
+                fim = faltam.pop(0)
+            self._buscar(ini, fim)
+        dados = b"".join(self.cache[b] for b in range(b0, b1 + 1))
+        off = self.pos - b0 * TAMANHO_BLOCO
+        pedaco = dados[off: off + n]
+        buf[: len(pedaco)] = pedaco
+        self.pos += len(pedaco)
+        return len(pedaco)
+
+
 def construir_anos_serie(ano_inicio: int = ANO_MIN, ano_fim: int = ANO_MAX, passo: int = PASSO_SERIE_ANOS) -> list[int]:
     """Anos a cada `passo`, de `ano_inicio` até `ano_fim`, sempre incluindo `ano_fim`."""
     anos = set(range(ano_inicio, ano_fim, passo))
@@ -190,7 +330,7 @@ def montar_url(ano: int) -> str:
     return f"{URL_BASE}/brazil_coverage_{ano}.tif"
 
 
-def verificar_ano_disponivel(ano: int, sessao: requests.Session) -> None:
+def verificar_ano_disponivel(ano: int, sessao: requests.Session) -> int:
     """Confirma via HEAD que o raster do ano/coleção pedido existe no bucket público."""
     if not (ANO_MIN <= ano <= ANO_MAX):
         raise ValueError(f"Ano {ano} fora do intervalo disponível na {COLECAO} ({ANO_MIN}-{ANO_MAX}).")
@@ -198,9 +338,9 @@ def verificar_ano_disponivel(ano: int, sessao: requests.Session) -> None:
     try:
         resposta = sessao.head(url, headers=HEADERS, timeout=30)
     except requests.RequestException as erro:
-        raise RuntimeError(f"Falha ao verificar disponibilidade do raster MapBiomas em {url}: {erro}") from erro
+        raise Recusa(f"Falha ao verificar disponibilidade do raster MapBiomas em {url}: {erro}") from erro
     if resposta.status_code != 200:
-        raise RuntimeError(
+        raise Recusa(
             f"Raster MapBiomas não encontrado em {url} (HTTP {resposta.status_code}) — "
             "a coleção/ano pode ter mudado de local; confira https://brasil.mapbiomas.org/downloads/"
         )
@@ -208,6 +348,7 @@ def verificar_ano_disponivel(ano: int, sessao: requests.Session) -> None:
         "Raster confirmado: %s (%.1f MB no bucket, ano %d, %s)",
         url, int(resposta.headers.get("content-length", 0)) / 1e6, ano, COLECAO,
     )
+    return int(resposta.headers["content-length"])
 
 
 def obter_nome_municipio(codigo_ibge: str, sessao: requests.Session) -> str:
@@ -222,25 +363,40 @@ def obter_nome_municipio(codigo_ibge: str, sessao: requests.Session) -> str:
         return ""
 
 
-def baixar_e_recortar(ano: int, caminho_saida: Path) -> None:
-    """Recorta a área de estudo diretamente do raster remoto via streaming /vsicurl/.
+def baixar_e_recortar(ano: int, caminho_saida: Path, sessao: SessaoPausada, tamanho: int) -> dict:
+    """Recorta a área de estudo do raster remoto, lendo só os blocos necessários.
 
     Usa recortar_raster() (scripts/utils/recorte_municipio.py) para o recorte
     (mask+crop) e reprojeção ao CRS padrão — igual às demais fontes raster do
-    projeto. Não baixa o arquivo nacional inteiro: o GDAL só busca, via HTTP
-    range requests, os blocos que cobrem a área de estudo.
+    projeto. O raster remoto é entregue ao rasterio por ArquivoRemotoPausado
+    (parâmetro `opener`): toda requisição passa pela SessaoPausada. Arquivos
+    auxiliares que o GDAL procura (.ovr, .aux.xml, .msk) não são pedidos.
     """
-    url_vsicurl = "/vsicurl/" + montar_url(ano)
-    area_estudo = carregar_area_estudo()
+    url = montar_url(ano)
+    nome = url.rsplit("/", 1)[1]
+    cache: dict = {}
+    n0, bytes0 = sessao.n, sessao.bytes
 
-    logger.info("Recortando uso do solo MapBiomas %d pela área de estudo (streaming, sem baixar o raster nacional)...", ano)
+    def opener(caminho, mode="rb", **_):  # o rasterio passa mode= por nome
+        if not str(caminho).endswith(nome):
+            raise FileNotFoundError(caminho)
+        return ArquivoRemotoPausado(url, tamanho, sessao, cache)
+
+    area_estudo = carregar_area_estudo()
+    logger.info("Recortando uso do solo MapBiomas %d pela área de estudo (faixas HTTP com pausa de %.0f s)...", ano, PAUSA_S)
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
         try:
-            recortar_raster(url_vsicurl, caminho_saida, area_estudo)
+            recortar_raster(url, caminho_saida, area_estudo, opener=opener)
+        except Recusa:
+            raise
         except Exception as erro:
-            raise RuntimeError(f"Falha ao recortar o raster MapBiomas remoto ({url_vsicurl}): {erro}") from erro
+            raise RuntimeError(f"Falha ao recortar o raster MapBiomas remoto ({url}): {erro}") from erro
 
-    logger.info("Raster recortado e reprojetado (%s) salvo em %s", CRS_PADRAO, caminho_saida)
+    coleta = {"requisicoes_de_faixa": sessao.n - n0, "bytes_recebidos": sessao.bytes - bytes0,
+              "blocos_de_1_MiB": len(cache)}
+    logger.info("Raster recortado e reprojetado (%s) salvo em %s — %d requisições, %.1f MB",
+                CRS_PADRAO, caminho_saida, coleta["requisicoes_de_faixa"], coleta["bytes_recebidos"] / 1e6)
+    return coleta
 
 
 def calcular_classes_presentes(caminho_raster: Path) -> dict:
@@ -271,8 +427,9 @@ def calcular_classes_presentes(caminho_raster: Path) -> dict:
     }
 
 
-def montar_metadados(ano: int, codigo_ibge: str, nome_municipio: str, estatisticas_classes: dict) -> dict:
-    return {
+def montar_metadados(ano: int, codigo_ibge: str, nome_municipio: str, estatisticas_classes: dict,
+                     coleta: dict | None = None) -> dict:
+    meta = {
         "fonte": "MapBiomas Brasil — Coleção 10 (Land Use and Land Cover, produto 'coverage')",
         "colecao": f"{COLECAO} (chamada de 'Coleção 10.1' no site oficial; série 1985-2024)",
         "ano": ano,
@@ -315,20 +472,30 @@ def montar_metadados(ano: int, codigo_ibge: str, nome_municipio: str, estatistic
             ),
         },
     }
+    if coleta is not None:  # leitura pela SessaoPausada (rodada A73 em diante)
+        meta["metodo_acesso"] = (
+            "leitura do GeoTIFF nacional (COG) por HTTP Range em blocos de 1 MiB, entregue ao rasterio "
+            "por um objeto-arquivo Python (ArquivoRemotoPausado); pausa mínima de 2 s entre requisições, "
+            "agente identificado, robots.txt consultado; o arquivo nacional não é baixado inteiro"
+        )
+        meta["coleta"] = coleta
+    return meta
 
 
-def processar_ano(ano: int, codigo_ibge: str, nome_municipio: str, sessao: requests.Session, forcar: bool) -> None:
+def processar_ano(ano: int, codigo_ibge: str, nome_municipio: str, sessao: SessaoPausada, forcar: bool,
+                  robots: dict | None = None) -> bool:
     """Baixa/recorta e gera os metadados de um ano da série, se ainda não existir (ou se --forcar)."""
     caminho_saida = CAMINHO_SAIDA_DIR / f"uso-solo_mapbiomas_{ano}_30m.tif"
     caminho_metadados = caminho_saida.with_suffix(".json")
 
     if caminho_saida.exists() and caminho_metadados.exists() and not forcar:
         logger.info("Uso do solo MapBiomas %d já existe em %s — pulando (use --forcar para refazer).", ano, caminho_saida)
-        return
+        return False
 
-    verificar_ano_disponivel(ano, sessao)
+    tamanho = verificar_ano_disponivel(ano, sessao)
     caminho_saida.parent.mkdir(parents=True, exist_ok=True)
-    baixar_e_recortar(ano, caminho_saida)
+    coleta = baixar_e_recortar(ano, caminho_saida, sessao, tamanho)
+    coleta.update({"pausa_s": PAUSA_S, "user_agent": HEADERS["User-Agent"], "robots": robots})
 
     estatisticas_classes = calcular_classes_presentes(caminho_saida)
     logger.info(
@@ -337,9 +504,10 @@ def processar_ano(ano: int, codigo_ibge: str, nome_municipio: str, sessao: reque
         estatisticas_classes["area_fora_poligono_bbox_km2"],
     )
 
-    metadados = montar_metadados(ano, codigo_ibge, nome_municipio, estatisticas_classes)
+    metadados = montar_metadados(ano, codigo_ibge, nome_municipio, estatisticas_classes, coleta)
     caminho_metadados.write_text(json.dumps(metadados, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     logger.info("Metadados de %d salvos em %s", ano, caminho_metadados)
+    return True
 
 
 def descobrir_metadados_disponiveis(diretorio: Path) -> list[tuple[int, Path]]:
@@ -352,7 +520,8 @@ def descobrir_metadados_disponiveis(diretorio: Path) -> list[tuple[int, Path]]:
     return sorted(encontrados)
 
 
-def gerar_tabela_serie_temporal(diretorio_raster: Path, caminho_saida_csv: Path) -> pd.DataFrame:
+def gerar_tabela_serie_temporal(diretorio_raster: Path, caminho_saida_csv: Path,
+                                anos_filtro: list[int] | None = None, anual: bool = False) -> pd.DataFrame:
     """Agrega os metadados de todos os anos disponíveis numa tabela longa (ano x classe x área).
 
     Lê TODOS os uso-solo_mapbiomas_<ano>_30m.json encontrados em disco — não só
@@ -360,6 +529,8 @@ def gerar_tabela_serie_temporal(diretorio_raster: Path, caminho_saida_csv: Path)
     reflita o estado completo dos dados já baixados.
     """
     metadados_disponiveis = descobrir_metadados_disponiveis(diretorio_raster)
+    if anos_filtro is not None:  # a tabela de nove anos fica com os seus nove anos (rodada A73)
+        metadados_disponiveis = [(a, c) for a, c in metadados_disponiveis if a in anos_filtro]
     if not metadados_disponiveis:
         raise RuntimeError(
             f"Nenhum metadado de uso do solo MapBiomas encontrado em {diretorio_raster} "
@@ -399,6 +570,7 @@ def gerar_tabela_serie_temporal(diretorio_raster: Path, caminho_saida_csv: Path)
             "'ano' para obter a série temporal por classe (ex.: pandas.pivot_table)"
         ),
         "script_gerador": "scripts/download/uso-solo_mapbiomas.py",
+        "unidade": "km² (contagem de pixels do raster reprojetado para EPSG:31981 × área do pixel)",
         "data_processamento": datetime.now(timezone.utc).isoformat(),
         "data_acesso": datetime.now(timezone.utc).isoformat(),  # data da coleta (rodada 121: bruto_mais_recente decide por ela)
         "transformacao_aplicada": (
@@ -407,6 +579,21 @@ def gerar_tabela_serie_temporal(diretorio_raster: Path, caminho_saida_csv: Path)
             "e área decrescente"
         ),
     }
+    if anual:
+        faltam = sorted(set(range(ANO_MIN, ANO_MAX + 1)) - set(anos_incluidos))
+        metadados_tabela.update({
+            "descricao": (
+                "Série ANUAL de área (km²) por classe de uso e cobertura do solo na área de estudo, "
+                "um ano por linha de classe; não substitui a tabela de nove anos "
+                "(uso-solo_mapbiomas_serie-temporal_area-por-classe.csv)"
+            ),
+            "anos_faltantes": faltam,
+            "completa": not faltam,
+            "area_dentro_do_limite_km2_por_ano": {
+                str(a): round(float(tabela.loc[tabela.ano == a, "area_km2"].sum()), 4) for a in anos_incluidos
+            },
+        })
+        metadados_tabela.pop("anos_padrao_da_serie", None)
     caminho_saida_csv.with_suffix(".json").write_text(
         json.dumps(metadados_tabela, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
     )
@@ -435,6 +622,14 @@ def main() -> None:
         help="Baixa/recorta novamente os anos desta execução mesmo se já existirem (combine com --anos para forçar só anos específicos)",
     )
     parser.add_argument(
+        "--serie-anual", action="store_true",
+        help="Grava a tabela de todos os anos em disco em --tabela-anual e NÃO regrava a tabela de nove anos",
+    )
+    parser.add_argument("--tabela-anual", type=Path, default=CAMINHO_SERIE_ANUAL_DEFAULT,
+                        help="Caminho da série anual (default: %(default)s)")
+    parser.add_argument("--limite-min", type=float, default=None,
+                        help="Para de iniciar anos novos depois deste tempo total (min); os que ficarem de fora são listados")
+    parser.add_argument(
         "--tabela-saida", type=Path, default=CAMINHO_TABELA_SERIE_DEFAULT,
         help="Caminho da tabela resumo da série temporal (default: data/processed/uso-solo_mapbiomas_serie-temporal_area-por-classe.csv)",
     )
@@ -442,14 +637,38 @@ def main() -> None:
 
     anos = args.anos or ANOS_SERIE_DEFAULT
 
-    sessao = requests.Session()
-    sessao.headers.update(HEADERS)
-    nome_municipio = obter_nome_municipio(args.codigo_ibge, sessao)
+    sessao = SessaoPausada()
+    t0 = time.monotonic()
+    precisam = [a for a in anos if args.forcar or not (CAMINHO_SAIDA_DIR / f"uso-solo_mapbiomas_{a}_30m.json").exists()]
+    robots = checar_robots(sessao) if precisam else None
+    if robots:
+        logger.info("robots.txt: %s", robots["interpretacao"])
+    nome_municipio = obter_nome_municipio(args.codigo_ibge, sessao) if precisam else ""
 
+    feitos, fora = [], []
     for ano in anos:
-        processar_ano(ano, args.codigo_ibge, nome_municipio, sessao, args.forcar)
+        if args.limite_min is not None and (time.monotonic() - t0) / 60 > args.limite_min:
+            if ano in precisam:
+                fora.append(ano)
+            continue
+        try:
+            if processar_ano(ano, args.codigo_ibge, nome_municipio, sessao, args.forcar, robots):
+                feitos.append(ano)
+        except Recusa as erro:
+            logger.error("Coleta parada no ano %d: %s", ano, erro)
+            fora.extend(a for a in anos if a >= ano and a in precisam and a not in feitos)
+            break
+    logger.info("Coleta: %d ano(s) baixados %s; fora: %s; %d requisições, %.1f MB, %.1f min",
+                len(feitos), feitos, fora, sessao.n, sessao.bytes / 1e6, (time.monotonic() - t0) / 60)
 
-    gerar_tabela_serie_temporal(CAMINHO_SAIDA_DIR, args.tabela_saida)
+    if args.serie_anual:
+        novos = {a for a, _ in descobrir_metadados_disponiveis(CAMINHO_SAIDA_DIR)} - set(ANOS_SERIE_DEFAULT)
+        if novos:
+            gerar_tabela_serie_temporal(CAMINHO_SAIDA_DIR, args.tabela_anual, anual=True)
+        else:  # sem ano além dos nove, a "série anual" seria cópia da de nove anos: não grava
+            logger.warning("Nenhum ano além dos nove da série padrão em disco: série anual não gravada.")
+    else:
+        gerar_tabela_serie_temporal(CAMINHO_SAIDA_DIR, args.tabela_saida, anos_filtro=ANOS_SERIE_DEFAULT)
 
 
 if __name__ == "__main__":

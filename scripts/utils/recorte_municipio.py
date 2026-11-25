@@ -46,11 +46,14 @@ def recortar_vetor(gdf: gpd.GeoDataFrame, area_estudo: gpd.GeoDataFrame | None =
     return gpd.clip(gdf, area_estudo)
 
 
-def recortar_raster(caminho_raster: Path, caminho_saida: Path, area_estudo: gpd.GeoDataFrame | None = None) -> Path:
+def recortar_raster(caminho_raster: Path, caminho_saida: Path, area_estudo: gpd.GeoDataFrame | None = None,
+                    opener=None) -> Path:
     """Recorta um raster pela área de estudo (bounding geometry) e reprojeta para o CRS padrão.
 
     Requer rasterio; import feito localmente para não obrigar a dependência
-    em contextos que só usam vetor.
+    em contextos que só usam vetor. `opener` (opcional) é repassado a
+    rasterio.open: permite ler um raster remoto por um objeto-arquivo Python
+    (ex.: com pausa entre requisições) em vez do /vsicurl/ do GDAL.
     """
     import rasterio
     from rasterio.mask import mask
@@ -59,7 +62,7 @@ def recortar_raster(caminho_raster: Path, caminho_saida: Path, area_estudo: gpd.
     if area_estudo is None:
         area_estudo = carregar_area_estudo()
 
-    with rasterio.open(caminho_raster) as src:
+    with (rasterio.open(caminho_raster, opener=opener) if opener else rasterio.open(caminho_raster)) as src:
         # Reprojeta a área de estudo para o CRS do raster de origem antes do recorte
         area_no_crs_origem = area_estudo.to_crs(src.crs)
         geometrias = area_no_crs_origem.geometry.values
