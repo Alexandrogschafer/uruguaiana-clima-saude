@@ -7,8 +7,9 @@ Aquisição: CSV horário de cada estação dentro do zip anual do portal de dad
 históricos do INMET (https://portal.inmet.gov.br/uploads/dadoshistoricos/{ano}.zip),
 lido por HTTP Range, como em baixar_estacoes_inmet.py, e gravado em
 data/raw/inmet/horario/{COD}_{ANO}.csv. Regras de coleta do projeto:
-  - robots.txt do portal lido antes; se não responder 200 ou proibir
-    /uploads/, a aquisição para;
+  - robots.txt do portal lido antes; 404/410 = inexistente, sem restrição
+    (RFC 9309); 5xx, tempo esgotado ou regra que proíba /uploads/ param a
+    aquisição;
   - pausa mínima de 2 s entre requisições ao mesmo servidor (sessão com
     intervalo forçado; leitura bufferizada para reduzir o número de Range);
   - agente identificado (HEADERS de clima_inmet.py);
@@ -88,9 +89,14 @@ class Recusa(RuntimeError):
 
 
 def checar_robots(s: SessaoPausada) -> dict:
-    r = s.get(URL_ROBOTS)
+    # o servidor do portal demora ~1 min para responder ao robots.txt (rodada A71): prazo de leitura maior só aqui
+    r = s.get(URL_ROBOTS, timeout=(15, 150))
     info = {"url": URL_ROBOTS, "http": r.status_code, "retry_after": r.headers.get("Retry-After"),
             "quando_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    if r.status_code in (404, 410):
+        # RFC 9309, 2.3.1.3: robots.txt inexistente (4xx) = sem restrição de coleta
+        info["interpretacao"] = "robots.txt inexistente (HTTP 4xx): sem restrição (RFC 9309)"
+        return info
     if r.status_code != 200:
         info["trecho"] = " ".join(r.text.split())[:300]
         raise Recusa(f"robots.txt respondeu HTTP {r.status_code}", info)
