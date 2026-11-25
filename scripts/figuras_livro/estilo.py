@@ -43,7 +43,10 @@ logging.getLogger("fontTools").setLevel(logging.WARNING)  # subsetting do PDF é
 
 CM = 1 / 2.54
 LARGURA_CM = 16.0
-ALTURAS_CM = (9.0, 10.0, 12.0)  # 12 cm: só mapa com encarte e legenda longa (rodada A37)
+# 12 cm: mapa com encarte e legenda longa (rodada A37) ou figura agrupada de dois painéis;
+# 15 cm: figura agrupada de três painéis (rodada A49: figura com mais de um painel conta como uma só,
+# com numeração e legenda únicas)
+ALTURAS_CM = (9.0, 10.0, 12.0, 15.0)
 DPI = 300
 
 # Tokens de css/paineis.css (tema claro) e css/paineis-componentes.css.

@@ -167,54 +167,206 @@ def fig_2_2(saida):
 
 
 def fig_2_3(saida):
+    # Rodada A69: (a) normal 1991–2020 da 83927 (como antes); (b) Tmax e Tmin médias anuais do pixel urbano do BR-DWGD,
+    # 1961–2025, com a reta de Sen só onde Mann-Kendall dá p < 0,05. Nenhuma "temperatura média" do BR-DWGD é desenhada:
+    # a grade não tem média compensada (decisão A69), e o painel (a) é o único com média.
+    from scipy import stats
     n = normais()
     n = n[(n.periodo == "1991-2020") & (n.mes != "ano")]
-    fig, ax = E.nova_figura(9)
+    arq_a = P / "clima_br-dwgd_1961-2025_anual.csv"
+    arq_t = P / "clima_br-dwgd-tendencia_1961-2025_anual.csv"
+    for arq in (arq_a, arq_t):
+        if not arq.exists():
+            raise Pendente(f"{rel(arq)} ausente: rode scripts/processamento/clima_capitulo2_series.py")
+    an = pd.read_csv(arq_a).set_index("ano")
+    tend = pd.read_csv(arq_t)
+    tend = tend[tend.recorte == "pixel_urbano"].set_index(["variavel", "janela"])
+    fig, (a1, a2) = E.nova_figura(12, 2, 1, height_ratios=[1, 1.05], rodape_cm=1.15)
     x = np.arange(1, 13)
     series = [("temp_max_c", "máxima média", C["laranja"], "^", "-"), ("temp_media_c", "média", C["tinta"], "o", "--"),
               ("temp_min_c", "mínima média", C["primaria"], "v", ":")]
     for var, nome, cor, mk, ls in series:
         y = n[n.variavel == var].set_index("mes")["valor"].reindex(MESES).values
-        ax.plot(x, y, color=cor, marker=mk, ls=ls)
-        rotulo_direito(ax, 12.1, y[-1], nome, cor)
-    ax.set_xticks(x, MESES)
-    ax.set_xlim(0.6, 13.6)
-    ax.spines["bottom"].set_bounds(0.6, 12.4)
-    ax.set_ylabel("Temperatura do ar (°C)")
-    ax.grid(axis="x", visible=False)
-    E.rodape(fig, f"Fonte: {FONTE_NORMAIS}, normal 1991–2020.")
-    return fig, {"produto": [P / "clima_inmet-normais_1961-2020_mensal.csv"],
-                 "fonte": "INMET, Normais Climatológicas do Brasil 1991–2020, estação 83927",
-                 "ativos": "CA20 (livre)"}
+        a1.plot(x, y, color=cor, marker=mk, ls=ls)
+        rotulo_direito(a1, 12.1, y[-1], nome, cor)
+    a1.set_xticks(x, MESES)
+    a1.set_xlim(0.6, 13.6)
+    a1.spines["bottom"].set_bounds(0.6, 12.4)
+    a1.set_ylabel("Normal 1991–2020\n(°C)")
+    a1.grid(axis="x", visible=False)
+    # (b) séries anuais; reta de Sen nas janelas com p < 0,05
+    retas = {}
+    for var, col, nome, cor, mk in (("tmax_media", "tmax_media_pixel_urbano", "Tmax média anual", C["laranja"], "^"),
+                                    ("tmin_media", "tmin_media_pixel_urbano", "Tmin média anual", C["primaria"], "v")):
+        y = an[col]
+        a2.plot(y.index, y.values, color=cor, marker=mk, markersize=2.0, lw=0.9)
+        rotulo_direito(a2, 2026, y.iloc[-1], nome, cor)
+        for janela, ls in (("1961-2025", "-"), ("1991-2025", "--")):
+            t = tend.loc[(var, janela)]
+            if t.p >= 0.05:
+                continue
+            i, f = map(int, janela.split("-"))
+            yy = y.loc[i:f]
+            ts = stats.theilslopes(yy.values, yy.index.values)
+            if abs(ts.slope * 10 - t.sen_por_decada) > 0.001:
+                raise ValueError(f"Sen da figura difere do produto de tendência ({var}, {janela})")
+            xs = np.array([i, f])
+            a2.plot(xs, ts.intercept + ts.slope * xs, color=C["tinta"], lw=1.1, ls=ls, zorder=4)
+            retas[f"{var} {janela}"] = {"sen_c_por_decada": float(t.sen_por_decada), "p": float(t.p),
+                                        "ic95": [float(t.ic95_inf), float(t.ic95_sup)]}
+            yl = ts.intercept + ts.slope * f
+            p_txt = "p < 0,001" if t.p < 0.001 else f"p = {E.num(t.p, 3)}"
+            a2.annotate(f"{E.num(t.sen_por_decada, 2).replace('-', '−')} °C/década ({janela.replace('-', '–')}; {p_txt})",
+                        (f, yl), xytext=(-2, 8 if ls == "-" else 16), textcoords="offset points", ha="right",
+                        fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
+    a2.set_xlim(1959.5, 2033)
+    a2.set_ylim(12.5, 29.5)
+    a2.spines["bottom"].set_bounds(1959.5, 2025.5)
+    a2.set_xticks(range(1960, 2030, 10))
+    a2.set_ylabel("BR-DWGD, pixel\nurbano (°C)")
+    for ax, letra in ((a1, "a"), (a2, "b")):
+        ax.text(-0.1, 1.0, f"({letra})", transform=ax.transAxes, ha="left", va="bottom", fontsize=E.TAM_TEXTO,
+                fontweight="bold", color=C["tinta"])
+    sem = [f"{v} {j}" for v, j in (("Tmin", "1961–2025"), ("Tmin", "1991–2025"))]
+    E.rodape(fig, f"Fonte: (a) {FONTE_NORMAIS}, normal 1991–2020; (b) {FONTE_DWGD}, 1961–2025.\n"
+                  "Retas: declividade de Sen onde Mann-Kendall dá p < 0,05 (linha cheia 1961–2025, tracejada 1991–2025; "
+                  "sem correção de autocorrelação).\nTmin sem tendência significativa nas duas janelas.")
+    return fig, {"produto": [P / "clima_inmet-normais_1961-2020_mensal.csv", arq_a, arq_t],
+                 "fonte": "INMET, Normais Climatológicas do Brasil 1991–2020, estação 83927; Xavier et al. (2022), BR-DWGD v3.2.4; "
+                          "teste de Mann-Kendall e estimador de Sen (1968)",
+                 "ativos": "CA20 (livre); CA19 (livre)",
+                 "registro": {"figura": "2.3", "rodada": "A69",
+                              "paineis": {"a": "normal 1991–2020 da estação 83927: máxima média, média compensada e mínima média, por mês",
+                                          "b": "Tmax e Tmin médias anuais do pixel urbano do BR-DWGD, 1961–2025, com reta de Sen onde p < 0,05"},
+                              "retas_desenhadas": retas, "sem_reta": sem,
+                              "ressalva": "o painel (b) não traz temperatura média: o BR-DWGD não tem média compensada"}}
 
 
 def fig_2_4(saida):
-    d = pd.read_csv(P / "clima_br-dwgd-estacoes-entrada-tmax_2006-2025_anual.csv")
-    fig, (a1, a2) = E.nova_figura(10, 2, 1, sharex=True)
+    # Rodada A69: figura agrupada sobre o estado da rede (uma figura, numeração e legenda únicas):
+    # (a) entradas de Tmax do BR-DWGD na célula que CONTÉM A A809 (centro −57,05 / −29,85; não é o pixel urbano);
+    # (b) cobertura mensal das 8 automáticas do INMET, 2024–2026; (c) cobertura por década do pluviômetro 02957001.
+    from matplotlib.colors import ListedColormap, BoundaryNorm
+    arq_a = P / "clima_br-dwgd-estacoes-entrada-tmax_2006-2025_anual.csv"
+    arq_b = P / "clima_inmet-estacoes-cobertura-consolidada_2024-2026_mensal.csv"
+    arq_c = P / "precipitacao_ana-pluviometros_cobertura-decada.csv"
+    arq_e = P / "clima_inmet-estacoes_2024-2026_pontual.csv"
+    for arq in (arq_a, arq_b, arq_c, arq_e):
+        if not arq.exists():
+            raise Pendente(f"{rel(arq)} ausente")
+    meta_a = json.loads(arq_a.with_suffix(".json").read_text(encoding="utf-8"))
+    lon_c, lat_c = meta_a["celula_centro_lonlat"]
+    d = pd.read_csv(arq_a)
+    cob = pd.read_csv(arq_b)
+    est = pd.read_csv(arq_e).sort_values("distancia_km")
+    dec = pd.read_csv(arq_c, dtype={"codigo": str})
+    dec = dec[dec.codigo == "02957001"]
+    fig, ax = E.nova_figura(15, mosaico=[["a1"], ["a2"], ["b"], ["c"]], height_ratios=[0.8, 0.8, 2.3, 1.1],
+                            rodape_cm=1.15)
+    a1, a2, b, c = ax["a1"], ax["a2"], ax["b"], ax["c"]
+    # (a) estações de entrada e distância à mais próxima
     err = [d.n_estacoes_celula_median - d.n_estacoes_celula_min, d.n_estacoes_celula_max - d.n_estacoes_celula_median]
-    a1.bar(d.ano, d.n_estacoes_celula_median, width=0.6, color=C["primaria"], zorder=2)
-    a1.errorbar(d.ano, d.n_estacoes_celula_median, yerr=err, fmt="none", ecolor=C["tinta"], elinewidth=0.7, capsize=1.6, zorder=3)
-    a1.set_ylabel("Estações na célula\n(Tmax, n)")
+    a1.bar(d.ano, d.n_estacoes_celula_median, width=0.6, color=C["primaria"], zorder=2, label="mediana dos dias do ano")
+    a1.errorbar(d.ano, d.n_estacoes_celula_median, yerr=err, fmt="none", ecolor=C["tinta"], elinewidth=0.7, capsize=1.4,
+                zorder=3, label="menor e maior valor do ano")
+    a1.set_ylabel("Estações\nna célula (n)")
     a1.set_yticks([0, 1, 2])
-    a1.set_ylim(0, 2.6)
-    a1.legend(handles=[Patch(color=C["primaria"], label="mediana dos dias do ano"),
-                       Line2D([], [], color=C["tinta"], lw=0.7, marker="_", label="menor e maior valor do ano")],
-              loc="upper right", ncol=2)
-    a2.plot(d.ano, d.dist_km_mais_proxima_median, color=C["primaria"], marker="o", label="mediana dos dias do ano")
-    a2.plot(d.ano, d.dist_km_mais_proxima_max, color=C["laranja"], marker="^", ls="--", label="pior dia do ano")
+    a1.set_ylim(0, 3.5)
+    a1.legend(loc="upper left", ncol=2, fontsize=E.TAM_TEXTO - 1.5, bbox_to_anchor=(0.0, 1.08))
+    a1.tick_params(labelbottom=False)
+    a2.plot(d.ano, d.dist_km_mais_proxima_median, color=C["primaria"], marker="o", markersize=2.2, label="mediana dos dias do ano")
+    a2.plot(d.ano, d.dist_km_mais_proxima_max, color=C["laranja"], marker="^", markersize=2.2, ls="--", label="pior dia do ano")
     a2.set_yscale("log")
     a2.set_yticks([3, 10, 30, 100, 300])
     a2.yaxis.set_major_formatter(FuncFormatter(E.milhar))
-    a2.set_ylabel("Distância à estação\nmais próxima (km)")
-    a2.legend(loc="center left", ncol=2, bbox_to_anchor=(0.08, 0.5))
+    a2.set_ylabel("Mais próxima\n(km)")
+    a2.legend(loc="center left", ncol=1, fontsize=E.TAM_TEXTO - 1.5, bbox_to_anchor=(0.13, 0.55), labelspacing=0.25)
+    for axx in (a1, a2):
+        axx.set_xlim(2005.4, 2025.6)
+        axx.grid(axis="x", visible=False)
     a2.set_xticks(range(2006, 2026, 2))
-    a2.annotate("2025: estação da célula\naté 17/08", (2025, d.dist_km_mais_proxima_median.iloc[-1]), xytext=(-6, 14),
-                textcoords="offset points", ha="right", fontsize=E.TAM_TEXTO - 1, color=C["tinta2"],
-                arrowprops=dict(arrowstyle="-", color=C["tinta2"], lw=0.5))
-    E.rodape(fig, "Fonte: estações de entrada de Tmax do BR-DWGD v3.2.4 (Xavier et al., 2022), célula da área urbana, 2006–2025.")
-    return fig, {"produto": [P / "clima_br-dwgd-estacoes-entrada-tmax_2006-2025_anual.csv"],
-                 "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4, dados observados de entrada (Tmax)",
-                 "ativos": "CA19 (livre)"}
+    # (b) cobertura mensal: classes de leitura imediata; cor e hachura juntas (cor nunca sozinha)
+    meses = sorted(cob.mes.unique())
+    ordem = list(est.codigo)
+    nomes = {r.codigo: f"{r.codigo} {r.nome.title().replace('Quarai', 'Quaraí').replace('Macambara', 'Maçambará').replace('Sao ', 'São ').replace(' Do ', ' do ')}"
+             for r in est.itertuples()}
+    cob["frac"] = cob[["dias_tmax_valida", "dias_prec_valida"]].max(axis=1) / cob.dias_no_mes
+    def classe(r):
+        if not r.instalada:
+            return 0
+        if r.sem_nenhum_dado:
+            return 1
+        if r.frac == 0:
+            return 2
+        return 3 if r.frac < 0.8 else 4
+    cob["classe"] = cob.apply(classe, axis=1)
+    m = cob.pivot(index="codigo", columns="mes", values="classe").reindex(index=ordem, columns=meses)
+    cores = ["#ffffff", C["laranja"], C["amarelo"], "#8DBFD2", C["primaria"]]
+    rot_cl = ["não instalada", "sem nenhum dado", "só dado parcial (nenhum dia com 20 h)", "dias válidos em menos de 80 % do mês",
+              "dias válidos em 80 % do mês ou mais"]
+    b.imshow(m.values, aspect="auto", cmap=ListedColormap(cores), norm=BoundaryNorm(np.arange(-0.5, 5.5), 5),
+             interpolation="nearest", zorder=1)
+    for (i, j), v in np.ndenumerate(m.values):
+        if v == 0:
+            b.add_patch(plt_rect((j - 0.5, i - 0.5), ec=C["base"], hatch=None))
+        elif v == 1:
+            b.add_patch(plt_rect((j - 0.5, i - 0.5), ec="white", hatch="////"))
+        elif v == 2:
+            b.add_patch(plt_rect((j - 0.5, i - 0.5), ec="white", hatch="...."))
+    b.set_yticks(range(len(ordem)), [nomes[c_] for c_ in ordem], fontsize=E.TAM_TEXTO - 1)
+    xt = [k for k, mm in enumerate(meses) if mm.endswith(("-01", "-07"))]
+    b.set_xticks(xt, [f"{'jan' if meses[k].endswith('-01') else 'jul'}/{meses[k][2:4]}" for k in xt], fontsize=E.TAM_TEXTO - 1)
+    b.set_xticks(range(len(meses)), minor=True)
+    b.tick_params(axis="x", which="minor", length=1.5)
+    b.grid(False)
+    for s_ in b.spines.values():
+        s_.set_visible(False)
+    v0, v1 = meses.index("2025-12"), meses.index("2026-03")
+    b.add_patch(plt_rect((v0 - 0.5, -0.5), w=v1 - v0 + 1, h=len(ordem), ec=C["tinta"], fc="none", lw=1.1, z=5))
+    b.annotate("verão 2025/26", ((v0 + v1) / 2, -0.6), ha="center", va="bottom", fontsize=E.TAM_TEXTO - 1, color=C["tinta"],
+               annotation_clip=False)
+    leg = [Patch(facecolor=cr, edgecolor=C["base"] if k == 0 else "white", hatch={1: "////", 2: "...."}.get(k), label=rot)
+           for k, (cr, rot) in enumerate(zip(cores, rot_cl))]
+    b.legend(handles=leg, loc="upper left", bbox_to_anchor=(1.01, 1.0), fontsize=E.TAM_TEXTO - 1.5, frameon=False,
+             handlelength=1.3, borderaxespad=0)
+    # (c) pluviômetro 02957001 por década
+    xs = dec.decada.astype(int)
+    c.bar(xs, dec.pct_meses_completos_sobre_120, width=7, color=C["primaria"], zorder=2)
+    for xx, v in zip(xs, dec.pct_meses_completos_sobre_120):
+        c.annotate(f"{E.num(v, 0)} %", (xx, v), xytext=(0, 2), textcoords="offset points", ha="center",
+                   fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
+    c.set_ylim(0, 118)
+    c.set_yticks([0, 50, 100])
+    c.set_ylabel("Meses completos\n(% da década)")
+    c.set_xticks(xs, [f"{x}s" for x in xs], fontsize=E.TAM_TEXTO - 1)
+    c.grid(axis="x", visible=False)
+    c.text(1.01, 0.5, "pluviômetro ANA 02957001,\n1912–1998, dado bruto;\n1910s começa em fev/1912",
+           transform=c.transAxes, ha="left", va="center", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"])
+    for axx, letra in ((a1, "a"), (b, "b"), (c, "c")):
+        axx.text(-0.135, 1.0, f"({letra})", transform=axx.transAxes, ha="left", va="bottom", fontsize=E.TAM_TEXTO,
+                 fontweight="bold", color=C["tinta"])
+    E.rodape(fig, f"Fontes: (a) estações de entrada de Tmax do BR-DWGD v3.2.4 (Xavier et al., 2022), célula de 0,1° que contém a "
+                  f"estação A809 (centro {E.num(lon_c, 2).replace('-', '−')} / {E.num(lat_c, 2).replace('-', '−')}),\n"
+                  "2006–2025; em 2025, a A809 entra até 17/08. (b) INMET, automáticas a até 150 km do centro do município, arquivos "
+                  "horários do portal\n(2026 publicado em 05/11/2026); dia válido com 20 h ou mais. (c) ANA, HidroWeb, estação 02957001; "
+                  "mês completo = todos os dias com valor.")
+    verao = cob[(cob.mes >= "2025-12") & (cob.mes <= "2026-03")].pivot(index="codigo", columns="mes", values="situacao")
+    return fig, {"produto": [arq_a, arq_b, arq_c],
+                 "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4, dados observados de entrada (Tmax), célula que contém a A809; "
+                          "INMET, portal de dados históricos, estações automáticas; ANA, HidroWeb, estação 02957001",
+                 "ativos": "CA19 (livre); INMET e ANA sem linha no registro",
+                 "registro": {"figura": "2.4", "rodada": "A69", "substitui_arquivo": "fig_2-4_estacoes-de-entrada",
+                              "paineis": {"a": f"entradas de Tmax do BR-DWGD na célula que contém a A809 (centro {lon_c} / {lat_c}) "
+                                               "e distância à mais próxima, 2006–2025",
+                                          "b": "cobertura mensal das 8 estações automáticas do INMET, 2024-01 a 2026-10",
+                                          "c": "meses completos por década do pluviômetro ANA 02957001, 1910–1990"},
+                              "classes_painel_b": dict(enumerate(rot_cl)),
+                              "verao_2025_26": verao.reindex(ordem).to_dict(orient="index")}}
+
+
+def plt_rect(xy, w=1.0, h=1.0, ec="white", fc="none", hatch=None, lw=0.4, z=3):
+    from matplotlib.patches import Rectangle
+    return Rectangle(xy, w, h, facecolor=fc, edgecolor=ec, hatch=hatch, lw=lw, zorder=z)
 
 
 # ---------------------------------------------------------------- capítulo 3
@@ -1148,7 +1300,7 @@ FIGURAS = [
     ("fig_2-1_chuva-climatologia-mensal", "2", "2.1", fig_2_1),
     ("fig_2-2_chuva-anual-normais", "2", "2.2", fig_2_2),
     ("fig_2-3_temperatura-mensal", "2", "2.3", fig_2_3),
-    ("fig_2-4_estacoes-de-entrada", "2", "2.4", fig_2_4),
+    ("fig_2-4_estado-da-rede", "2", "2.4", fig_2_4),
     ("fig_3-1_regua-faixas-cheias", "3", "3.1", M.fig_3_1),
     ("fig_3-2_maximas-anuais-regua", "3", "3.2", fig_3_2),
     ("fig_3-3_cota-tempo-de-retorno", "3", "3.3", fig_3_3),
