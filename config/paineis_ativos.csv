@@ -26,10 +26,10 @@ TB24,Plano Diretor: hidrografia,depende de conferência no QGIS,,,,,
 TB25,Plano Diretor: industrias-do-arroz-e-transportadoras,depende de conferência no QGIS,,,,,
 TB26,Plano Diretor: linhas-de-cheia,livre,,,,,
 TB27,Plano Diretor: mdt,livre,,,,,
-TB28,Plano Diretor: ocupacao-urbana,depende de conferência no QGIS,,,,,
+TB28,Plano Diretor: ocupacao-urbana,livre,,,,,
 TB29,Plano Diretor: sistema-viario,depende de conferência no QGIS,,,,,
 TB30,Plano Diretor: toponimia,depende de conferência no QGIS,,,,,
-TB31,Plano Diretor: zoneamento,depende de conferência no QGIS,,,,,
+TB31,Plano Diretor: zoneamento,livre,,,,,
 TB32,limites das UFs do Brasil (IBGE Malhas),livre,,data/raw/vetor/limites-uf_ibge-malhas_atual_vetorial.gpkg,,dados abertos IBGE,https://servicodados.ibge.gov.br/api/docs/malhas
 TB33,municípios da UF (IBGE Malhas),livre,,data/raw/vetor/municipios-uf-43_ibge-malhas_atual_vetorial.gpkg,,dados abertos IBGE,https://servicodados.ibge.gov.br/api/docs/malhas
 TB34,países do Natural Earth 1:10m,livre,,data/raw/vetor/paises_natural-earth_v5_10m.gpkg,,domínio público (Natural Earth),https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/

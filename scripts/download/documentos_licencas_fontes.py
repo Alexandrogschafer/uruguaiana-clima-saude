@@ -88,6 +88,9 @@ log = logging.getLogger("licencas")
 
 
 class Coletor:
+    # script registrado no .json irmão; quem reutiliza o coletor troca pelo próprio nome
+    script = "scripts/download/documentos_licencas_fontes.py"
+
     def __init__(self) -> None:
         self.s = requests.Session()
         self.s.headers["User-Agent"] = UA
@@ -147,7 +150,7 @@ class Coletor:
             "arquivo": destino.name, "descricao": descricao, "url": url, "url_final": r.url,
             "status_http": r.status_code, "tipo_de_conteudo": r.headers.get("Content-Type"),
             "data_acesso": agora(), "user_agent": UA, "pausa_s": PAUSA_S,
-            "script": "scripts/download/documentos_licencas_fontes.py",
+            "script": self.script,
         }
         if r.status_code in (401, 403, 429):
             meta["situacao"] = f"recusado ({r.status_code}); não contornado"

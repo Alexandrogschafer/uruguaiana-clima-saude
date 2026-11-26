@@ -240,7 +240,113 @@ def rotulos_com_chamada(ax, rotulos, obstaculos):
     return criados
 
 
+VET = P / "vetorizado"
+ARQ_PD_OCUPACAO = VET / "ocupacao-urbana_plano-diretor-uruguaiana_2013_vetorial_extraido-de-pdf.gpkg"
+ARQ_PD_CHEIA = VET / "linhas-de-cheia_plano-diretor-uruguaiana_2013_vetorial_extraido-de-pdf.gpkg"
+ARQ_PD_BASE = VET / "base-urbana_plano-diretor-uruguaiana_2013_vetorial_extraido-de-pdf.gpkg"
+
+
+def _painel_4_4a(ax, axl, mun, setores, bater, bairros, agua):
+    """(a) setores de risco do SGB (2014) e áreas BATER do IBGE (2018) sobre os bairros (conteúdo da rodada A19)."""
+    import matplotlib.patheffects as pe
+    quadro = pd.concat([setores.geometry, bater.geometry, bairros.geometry]).total_bounds
+    E.eixo_mapa(ax)
+    agua.plot(ax=ax, color="#d6e8f0", edgecolor="none", zorder=0)
+    bairros.plot(ax=ax, facecolor="#f7f6f3", edgecolor=C["contexto"], lw=0.4, zorder=1)
+    col_nome = "NM_BAIRRO" if "NM_BAIRRO" in bairros else [c for c in bairros.columns if "nome" in c.lower() or "NM_" in c][0]
+    usados, nomes_bairro = [], []
+    for _, b in bairros.iterrows():
+        pt = b.geometry.representative_point()
+        x, y = pt.x, pt.y
+        while any(abs(x - ux) < 900 and abs(y - uy) < 160 for ux, uy in usados):  # afasta rótulos colados
+            y -= 180
+        usados.append((x, y))
+        nomes_bairro.append(ax.text(x, y, str(b[col_nome]), ha="center", va="center", fontsize=4.2, color=C["tinta2"],
+                                    zorder=6, path_effects=[pe.withStroke(linewidth=1.5, foreground="white")]))
+    setores.plot(ax=ax, facecolor=mcolors.to_rgba(C["laranja"], 0.30), edgecolor=C["laranja"], lw=1.0, zorder=3)
+    bater.plot(ax=ax, facecolor="none", edgecolor=C["primaria"], lw=1.0, ls="--", hatch="////", zorder=4)
+    x0, y0, x1, y1 = quadro
+    dx, dy = (x1 - x0) * 0.04, (y1 - y0) * 0.04
+    ax.set_xlim(x0 - dx, x1 + dx)
+    ax.set_ylim(y0 - dy, y1 + dy)
+    limite(ax, mun, lw=0.6)
+    leg = [Patch(facecolor=mcolors.to_rgba(C["laranja"], 0.30), edgecolor=C["laranja"], lw=1.0,
+                 label=f"SGB — setores de risco, 2014 (S1–S{len(setores)})"),
+           Patch(facecolor="none", edgecolor=C["primaria"], lw=1.0, ls="--", hatch="////",
+                 label=f"IBGE — áreas de risco, 2018 (A1–A{len(bater)})"),
+           Patch(facecolor="#f7f6f3", edgecolor=C["contexto"], lw=0.4, label="bairros (IBGE, Censo 2022)"),
+           Patch(facecolor="#d6e8f0", label="rio Uruguai e áreas de água")]
+    legenda_lateral(axl, leg)
+    E.barra_escala(ax, 2, pos=(0.04, 0.05))
+    E.seta_norte(ax, pos=(0.04, 0.88))
+    return nomes_bairro
+
+
+def _rotulos_4_4a(ax, setores, bater, nomes_bairro):
+    # Rótulos S1–S4 e A1–A3 por último, já com o layout pronto: vão para a primeira posição que não toca
+    # nome de bairro nem outro rótulo; se saem do lugar, ganham linha de chamada (rodada A23: "S2" cobria
+    # "Bela Vista"). A posição de partida é a da rodada A19 (S a noroeste, A a sudeste do ponto interno).
+    caixa = dict(boxstyle="round,pad=0.12", facecolor="white", edgecolor="none", alpha=0.8)
+    rot = []
+    for i, (_, s) in enumerate(setores.sort_values(setores.columns[0]).iterrows(), 1):
+        pt = s.geometry.representative_point()
+        rot.append(((pt.x, pt.y), (pt.x - 180, pt.y + 120), f"S{i}", dict(fontsize=E.TAM_TEXTO - 1.5, fontweight="bold",
+                                                                      color=C["laranja"], zorder=7, bbox=caixa)))
+    for i, (_, s) in enumerate(bater.sort_values("GEO_BATER").iterrows(), 1):
+        pt = s.geometry.representative_point()
+        rot.append(((pt.x, pt.y), (pt.x + 180, pt.y - 120), f"A{i}", dict(fontsize=E.TAM_TEXTO - 1.5, fontweight="bold",
+                                                                      color=C["primaria"], zorder=7, bbox=caixa)))
+    rotulos_com_chamada(ax, rot, nomes_bairro)
+
+
+def legenda_lateral(axl, handles):
+    """Legenda num eixo próprio, ao lado do mapa, para não cobrir o desenho."""
+    axl.axis("off")
+    axl.legend(handles=handles, loc="center left", fontsize=E.TAM_TEXTO - 1, frameon=False, borderaxespad=0,
+               handlelength=1.6, labelspacing=0.7)
+
+
+def _painel_4_4b(ax, axl, assent, zona, quadras, agua):
+    """(b) os 89 assentamentos irregulares do Plano Diretor (Mapa 6) sobre a zona de risco do mesmo Plano (Mapa 10).
+
+    O que toca a zona (interseção de área > 0) vai em vermelho cheio; o resto, em cinza com contorno.
+    """
+    E.eixo_mapa(ax)
+    zu = zona.geometry.union_all()
+    toca = assent.geometry.intersects(zu) & (assent.geometry.intersection(zu).area > 0)
+    quadro = assent.total_bounds  # área urbana: o quadro é o dos assentamentos, e a zona é cortada nele
+    agua.plot(ax=ax, color="#d6e8f0", edgecolor="none", zorder=0)
+    quadras.plot(ax=ax, facecolor="#f4f3ef", edgecolor="#dcdcd6", lw=0.15, zorder=1)
+    zona.plot(ax=ax, facecolor=mcolors.to_rgba(C["primaria"], 0.22), edgecolor=C["primaria"], lw=0.7, zorder=2)
+    assent[~toca].plot(ax=ax, facecolor="#cfd4d1", edgecolor=C["tinta2"], lw=0.45, zorder=3)
+    # contorno grosso na cor do preenchimento: os círculos pequenos da planta (~60 m) ficam visíveis de relance
+    assent[toca].plot(ax=ax, facecolor=C["destaque"], edgecolor=C["destaque"], lw=1.4, zorder=4)
+    x0, y0, x1, y1 = quadro
+    dx, dy = (x1 - x0) * 0.06, (y1 - y0) * 0.08
+    ax.set_xlim(x0 - dx, x1 + dx)
+    ax.set_ylim(y0 - dy, y1 + dy)
+    n_t, n = int(toca.sum()), len(assent)
+    leg = [Patch(facecolor=C["destaque"], edgecolor=C["destaque"], lw=1.4,
+                 label=f"assentamento que toca a zona de risco ({n_t} de {n})"),
+           Patch(facecolor="#cfd4d1", edgecolor=C["tinta2"], lw=0.45, label=f"demais assentamentos ({n - n_t})"),
+           Patch(facecolor=mcolors.to_rgba(C["primaria"], 0.22), edgecolor=C["primaria"], lw=0.7,
+                 label="zona de risco do Plano Diretor"),
+           Patch(facecolor="#f4f3ef", edgecolor="#dcdcd6", lw=0.3, label="quadras (Plano Diretor)"),
+           Patch(facecolor="#d6e8f0", label="rio Uruguai e áreas de água")]
+    legenda_lateral(axl, leg)
+    E.barra_escala(ax, 2, pos=(0.74, 0.05))  # canto sem zona de risco nem assentamento
+    E.seta_norte(ax, pos=(0.04, 0.88))
+    return n_t, n
+
+
 def fig_4_4(saida):
+    """Figura 4.4 em dois painéis (rodada A76), com numeração e legenda únicas.
+
+    (a) o conteúdo da rodada A19: setores de risco do SGB (2014) e áreas BATER (2018) sobre os bairros;
+    (b) os 89 assentamentos irregulares do Plano Diretor de 2013 sobre a zona de risco do mesmo Plano.
+    As camadas do (b) foram extraídas por nós da planta anexa à LC nº 3/2014 (V014 e V009, conferidas
+    pelo responsável em 25/11/2026 e 04/10/2026; V008 dá as quadras de fundo). Nenhum ponto de endereço.
+    """
     arq_s = R / "vetor" / "relatorio-setorizacao-risco_sgb_2014_02-sig-uruguaiana-rs-risco.zip"
     arq_b = R / "vetor" / "populacao-areas-de-risco_ibge_2018_bater.zip"
     arq_bairros = G / "bairros.geojson"
@@ -251,59 +357,33 @@ def fig_4_4(saida):
     bater = bater[bater["GEO_MUN"].astype(str).str.startswith(str(mun.get("codarea", ["4322400"]).iloc[0])[:7])].to_crs(CRS)
     bairros = ler(arq_bairros)
     agua = gpd.clip(ler(arq_agua), mun.buffer(5000))
-    quadro = pd.concat([setores.geometry, bater.geometry, bairros.geometry]).total_bounds
-    fig, ax = E.nova_figura(10)
-    E.eixo_mapa(ax)
-    agua.plot(ax=ax, color="#d6e8f0", edgecolor="none", zorder=0)
-    bairros.plot(ax=ax, facecolor="#f7f6f3", edgecolor=C["contexto"], lw=0.4, zorder=1)
-    col_nome = "NM_BAIRRO" if "NM_BAIRRO" in bairros else [c for c in bairros.columns if "nome" in c.lower() or "NM_" in c][0]
-    import matplotlib.patheffects as pe
-    usados, nomes_bairro = [], []
-    for _, b in bairros.iterrows():
-        pt = b.geometry.representative_point()
-        x, y = pt.x, pt.y
-        while any(abs(x - ux) < 900 and abs(y - uy) < 160 for ux, uy in usados):  # afasta rótulos colados
-            y -= 180
-        usados.append((x, y))
-        nomes_bairro.append(ax.text(x, y, str(b[col_nome]), ha="center", va="center", fontsize=4.2, color=C["tinta2"],
-                                    zorder=6, path_effects=[pe.withStroke(linewidth=1.5, foreground="white")]))
-    setores.plot(ax=ax, facecolor=mcolors.to_rgba(C["laranja"], 0.30), edgecolor=C["laranja"], lw=1.1, zorder=3)
-    bater.plot(ax=ax, facecolor="none", edgecolor=C["primaria"], lw=1.1, ls="--", hatch="////", zorder=4)
-    x0, y0, x1, y1 = quadro
-    dx, dy = (x1 - x0) * 0.04, (y1 - y0) * 0.04
-    ax.set_xlim(x0 - dx, x1 + dx)
-    ax.set_ylim(y0 - dy, y1 + dy)
-    limite(ax, mun, lw=0.6)
-    leg = [Patch(facecolor=mcolors.to_rgba(C["laranja"], 0.30), edgecolor=C["laranja"], lw=1.1,
-                 label=f"SGB — setorização de risco, 2014 (S1–S{len(setores)})"),
-           Patch(facecolor="none", edgecolor=C["primaria"], lw=1.1, ls="--", hatch="////",
-                 label=f"IBGE — áreas de risco, 2018 (A1–A{len(bater)})"),
-           Patch(facecolor="#f7f6f3", edgecolor=C["contexto"], lw=0.4, label="bairros (IBGE, Censo 2022)"),
-           Patch(facecolor="#d6e8f0", label="rio Uruguai e áreas de água")]
-    ax.legend(handles=leg, loc="lower right", fontsize=E.TAM_TEXTO - 1.5, frameon=True, facecolor="white",
-              edgecolor="none", framealpha=0.9)
-    E.barra_escala(ax, 2, pos=(0.04, 0.05))
-    E.seta_norte(ax, pos=(0.05, 0.90))
-    ax.text(0.99, 0.985, "SIRGAS 2000 / UTM 21S (EPSG:31981)", transform=ax.transAxes, ha="right", va="top",
-            fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"], zorder=20)
-    E.rodape(fig, "Fonte: SGB/CPRM, setorização de risco geológico de Uruguaiana (2014); IBGE, População em áreas de risco (BATER, 2018); IBGE, bairros 2022.")
-    # Rótulos S1–S4 e A1–A3 por último, já com o layout pronto: vão para a primeira posição que não toca
-    # nome de bairro nem outro rótulo; se saem do lugar, ganham linha de chamada (rodada A23: "S2" cobria
-    # "Bela Vista"). A posição de partida é a da rodada A19 (S a noroeste, A a sudeste do ponto interno).
-    caixa = dict(boxstyle="round,pad=0.12", facecolor="white", edgecolor="none", alpha=0.8)
-    rot = []
-    for i, (_, s) in enumerate(setores.sort_values(setores.columns[0]).iterrows(), 1):
-        pt = s.geometry.representative_point()
-        rot.append(((pt.x, pt.y), (pt.x - 180, pt.y + 120), f"S{i}", dict(fontsize=E.TAM_TEXTO - 1, fontweight="bold",
-                                                                      color=C["laranja"], zorder=7, bbox=caixa)))
-    for i, (_, s) in enumerate(bater.sort_values("GEO_BATER").iterrows(), 1):
-        pt = s.geometry.representative_point()
-        rot.append(((pt.x, pt.y), (pt.x + 180, pt.y - 120), f"A{i}", dict(fontsize=E.TAM_TEXTO - 1, fontweight="bold",
-                                                                      color=C["primaria"], zorder=7, bbox=caixa)))
-    rotulos_com_chamada(ax, rot, nomes_bairro)
-    return fig, {"produto": [arq_s, arq_b, arq_bairros, arq_agua],
-                 "fonte": "Serviço Geológico do Brasil, Setorização de áreas de risco geológico — Uruguaiana (2014); IBGE, População em áreas de risco no Brasil (2018); IBGE, Censo 2022, bairros",
-                 "ativos": "RD03 (livre); RD04 (livre); TB02 (livre); TB09 (livre)"}
+    assent = ler(ARQ_PD_OCUPACAO, layer="assentamentos_irregulares")
+    zona = ler(ARQ_PD_CHEIA, layer="zona_de_risco")
+    zona["geometry"] = zona.geometry.buffer(0)
+    quadras = ler(ARQ_PD_BASE, layer="quadras")
+    # 15 cm: dois mapas largos empilhados, cada um com a legenda numa coluna ao lado
+    fig, axd = E.nova_figura(15, mosaico=[["a", "la"], ["b", "lb"]], rodape_cm=1.3, width_ratios=[3.1, 1])
+    nomes = _painel_4_4a(axd["a"], axd["la"], mun, setores, bater, bairros, agua)
+    n_t, n = _painel_4_4b(axd["b"], axd["lb"], assent, zona, quadras, agua)
+    for k, txt in (("a", "(a) Setores de risco (SGB, 2014) e áreas de risco (IBGE, 2018), sobre os bairros"),
+                   ("b", "(b) Assentamentos irregulares e zona de risco do Plano Diretor (2013), área urbana")):
+        axd[k].set_title(txt, loc="left", fontsize=E.TAM_TEXTO - 0.5, color=C["tinta"], pad=3)
+    axd["b"].text(0.99, 0.985, "SIRGAS 2000 / UTM 21S (EPSG:31981)", transform=axd["b"].transAxes, ha="right", va="top",
+                  fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"], zorder=20)
+    E.rodape(fig, "(a) Fonte: SGB/CPRM, setorização de risco geológico de Uruguaiana (2014); IBGE, População em áreas de risco "
+                  "(BATER, 2018); IBGE, bairros 2022.\n"
+                  "(b) Camadas extraídas por nós da planta anexa à LC nº 3/2014 de Uruguaiana (Mapas 6 e 10, planta de 10/11/2013), "
+                  "com erro de posição de 2,75 m (RMS);\nmapa base creditado na planta a Encop Engenharia e Foz do Brasil. "
+                  "Os assentamentos pequenos são círculos na planta.\nÁgua, nos dois painéis: © colaboradores do OpenStreetMap.")
+    _rotulos_4_4a(axd["a"], setores, bater, nomes)
+    return fig, {"produto": [arq_s, arq_b, arq_bairros, arq_agua, ARQ_PD_OCUPACAO, ARQ_PD_CHEIA, ARQ_PD_BASE],
+                 "fonte": ("(a) Serviço Geológico do Brasil, Setorização de áreas de risco geológico — Uruguaiana (2014); IBGE, "
+                           "População em áreas de risco no Brasil (2018); IBGE, Censo 2022, bairros. (b) Uruguaiana, Plano Diretor "
+                           "(LC nº 3/2014), Mapas 6 e 10, planta de 10/11/2013 — camadas extraídas pelo projeto (RMS 2,75 m; mapa "
+                           "base: Encop Engenharia / Foz do Brasil)"),
+                 "ativos": ("RD03 (livre); RD04 (livre); TB02 (livre); TB09 (livre); TB28 (livre, conferida 25/11/2026); "
+                            "TB26 (livre); TB21 (livre)"),
+                 "nota": f"(b): {n_t} de {n} assentamentos tocam a zona de risco"}
 
 
 # ---------------------------------------------------------------- 8.4 malha viária e equipamentos
