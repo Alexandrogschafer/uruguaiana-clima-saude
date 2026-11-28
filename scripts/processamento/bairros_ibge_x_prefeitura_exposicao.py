@@ -9,7 +9,7 @@ produtos deste script não vão ao portal, aos painéis nem a figuras do livro a
    --area-minima-ha entram somados por par de bairros. As áreas cobertas por uma só malha vão à parte.
 2. Exposição: endereços de domicílio particular (CNEFE 2022) e população estimada dentro da mancha cumulativa de cada
    cota, por bairro, em três atribuições:
-     a) bairro do setor censitário do endereço (como o IN10 / figura 9.4; o script confere que reproduz o IN10);
+     a) bairro do setor censitário do endereço (como o IN10 / figura 9.3a, item renumerado em 2026-11-28, era 9.4; o script confere que reproduz o IN10);
      b) bairro da malha do IBGE em que o ponto cai;
      c) bairro da malha da Prefeitura em que o ponto cai.
    b × c mede só o efeito da malha; a × c, o efeito sobre o resultado publicado.

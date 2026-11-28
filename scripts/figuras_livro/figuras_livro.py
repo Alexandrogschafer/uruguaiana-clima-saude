@@ -15,10 +15,10 @@ scripts/processamento/energia_continuidade_municipal.py). Os mapas
 Nenhum arquivo do portal ou dos painéis é alterado.
 
 Nenhuma figura usa ponto de endereço nem camada bloqueada. Camada dependente
-de conferência só entra por decisão registrada: a 9.2 (rodada A35) usa a série
+de conferência só entra por decisão registrada: a 9.4 (item renumerado em 2026-11-28, era 9.2; rodada A35) usa a série
 de água por satélite (IN19, IN23, IN32, IN33, "depende de conferência no QGIS")
-na versão corrigida; a 5.2 (PD03), a 5.4 (PD07) e as duas versões da 9.4
-(IN10) entram na rodada A37, por pedido do responsável, com a situação
+na versão corrigida; a 5.2 (PD03), a 5.4 (PD07) e as duas versões da 9.3
+(item renumerado em 2026-11-28, era 9.4; IN10) entram na rodada A37, por pedido do responsável, com a situação
 "depende de conferência" declarada. A coluna ativos_registro do CSV de controle diz quais
 ativos do registro cada figura usa e a situação de cada um.
 
@@ -934,12 +934,12 @@ def fig_8_3(saida):
                  "ativos": "IF09 (livre)"}
 
 
-# ---------------------------------------------------------------- capítulo 9: água por satélite × nível da régua
+# ---------------------------------------------------------------- 9.4 água por satélite × nível da régua (item renumerado em 2026-11-28, era 9.2)
 AGUA_CORRIGIDA = P / "agua_observada_sentinel_corrigida"
 CHEIA_OUT_2026 = ("2026-09-14", "2026-10-15")  # cenas da cheia de outubro de 2026 (da subida ao pico visto)
 
 
-def fig_9_2(saida):
+def fig_9_4(saida):
     """Curva nível × área da inundação em terra, na versão do livro (rodada A35): sem a ponte, sem a margem do rio
     até a barranca cheia e sem a água sem ligação ao leito dentro do domínio (produto de
     scripts/processamento/agua_observada_sentinel_correcao_ponte_margem.py)."""
@@ -1008,7 +1008,7 @@ def fig_9_2(saida):
                             "IN01 (livre); IN04 (livre)")}
 
 
-# ---------------------------------------------------------------- 9.4 exposição por bairro (rodada A37)
+# ---------------------------------------------------------------- 9.3 exposição por bairro (rodada A37; item renumerado em 2026-11-28, era 9.4)
 # Duas versões idênticas em tudo menos na regra de bairro. O livro usa a b: decisão do responsável de 2026-11-28,
 # registrada no lote 112 (apuração do lote 111). A a fica como comparação, fora do livro; o IN10 segue com a regra a.
 #   a: bairro do setor censitário declarado no endereço do CNEFE (regra do IN10);
@@ -1036,7 +1036,7 @@ def _expo(regra: str) -> pd.DataFrame:
     return pd.read_csv(arq).query("cota_cm == @EXPO_COTA_CM")
 
 
-def fig_9_4(saida, regra: str):
+def fig_9_3(saida, regra: str):
     """Pessoas em endereços dentro da mancha da cota de 1.252 cm por bairro (painel da esquerda) e % dos endereços do
     bairro dentro da mancha (painel gêmeo à direita, mesma linha). Mesmos bairros e mesmas escalas nas duas versões."""
     t = _expo(regra)
@@ -1311,7 +1311,7 @@ FIGURAS = [
     ("fig_4-2_uso-solo-area-por-classe", "4", "4.2", fig_4_2),
     ("fig_4-3_area-urbanizada", "4", "4.3", fig_4_3),
     ("fig_4-4_areas-de-risco-inundacao", "4", "4.4", M.fig_4_4),
-    # 5.2, 5.4 e 9.4 (rodada A37): antes cópias sem reprocessamento em pendentes_conferencia/
+    # 5.2, 5.4 e 9.3 (era 9.4; rodada A37): antes cópias sem reprocessamento em pendentes_conferencia/
     ("fig_5-2_piramides-etarias", "5", "5.2", fig_5_2),
     ("fig_5-4_variacao-intraurbana", "5", "5.4", M.fig_5_4),
     ("fig_6-1_pib-por-setor", "6", "6.1", fig_6_1),
@@ -1326,11 +1326,12 @@ FIGURAS = [
     ("fig_8-3_saneamento-snis-sinisa", "8", "8.3", fig_8_3),
     ("fig_8-4_malha-viaria-equipamentos", "8", "8.4", M.fig_8_4),
     ("fig_9-1_manchas-sgb-quatro-cotas", "9", "9.1", M.fig_9_1),
-    ("fig_9-2_agua-satelite-x-nivel", "9", "9.2", fig_9_2),
-    ("fig_9-3_comparacao-delimitacoes", "9", "9.3", M.fig_9_3),
-    # 9.4 em duas versões, só a regra de bairro muda; o livro usa a b (decisão registrada no lote 112), a a é comparação
-    ("fig_9-4a_exposicao-por-bairro-setor-declarado", "9", "9.4", functools.partial(fig_9_4, regra="a")),
-    ("fig_9-4b_exposicao-por-bairro-malha", "9", "9.4", functools.partial(fig_9_4, regra="b")),
+    # item renumerado em 2026-11-28 pela ordem de aparição no capítulo 9: 9.3 -> 9.2, 9.4 -> 9.3, 9.2 -> 9.4 (função, arquivo e item)
+    ("fig_9-2_comparacao-delimitacoes", "9", "9.2", M.fig_9_2),
+    # 9.3 em duas versões, só a regra de bairro muda; o livro usa a b (decisão registrada no lote 112), a a é comparação
+    ("fig_9-3a_exposicao-por-bairro-setor-declarado", "9", "9.3", functools.partial(fig_9_3, regra="a")),
+    ("fig_9-3b_exposicao-por-bairro-malha", "9", "9.3", functools.partial(fig_9_3, regra="b")),
+    ("fig_9-4_agua-satelite-x-nivel", "9", "9.4", fig_9_4),
     ("fig_10-1_spi12", "10", "10.1", fig_10_1),
     ("fig_10-2_spi-decretos-estiagem", "10", "10.2", fig_10_2),
     ("fig_10-3_dias-secos-consecutivos", "10", "10.3", fig_10_3),

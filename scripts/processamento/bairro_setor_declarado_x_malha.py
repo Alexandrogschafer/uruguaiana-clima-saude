@@ -5,8 +5,8 @@ bairro do IN10 usa o setor declarado em cada endereço do CNEFE. Este roteiro me
 cidade inteira e o efeito no IN10, sem alterá-lo.
 
 Decisão do responsável (2026-11-28, registrada no lote 112; apuração do lote 111): a regra de bairro adotada pelo
-livro é a (b), o polígono da malha de bairros do IBGE 2022 que contém o endereço; a figura 9.4 do livro é a
-fig_9-4b_exposicao-por-bairro-malha. A decisão vale para o livro; o IN10 segue com a regra (a) e com a conferência
+livro é a (b), o polígono da malha de bairros do IBGE 2022 que contém o endereço; a figura 9.3 do livro é a
+fig_9-3b_exposicao-por-bairro-malha (item renumerado em 2026-11-28; era 9.4, fig_9-4b). A decisão vale para o livro; o IN10 segue com a regra (a) e com a conferência
 no QGIS pendente. O texto da decisão fica em DECISAO_LIVRO e vai aos .json da tabela (b) e dos pares de bairros.
 
 Setor declarado: o COD_SETOR do registro do CNEFE é o código PRELIMINAR de 2022. Ele é levado ao código de divulgação
@@ -66,7 +66,8 @@ DECISAO_LIVRO = {
     "registrada_em": "lote 112",
     "decidido_por": "responsável",
     "regra_adotada_pelo_livro": "(b) bairro pela malha: o polígono da malha de bairros do IBGE 2022 que contém o endereço",
-    "alcance": ("regra adotada pelo livro (capítulo 9; a figura 9.4 do livro é a fig_9-4b_exposicao-por-bairro-malha). "
+    "alcance": ("regra adotada pelo livro (capítulo 9; a figura 9.3 do livro é a fig_9-3b_exposicao-por-bairro-malha; "
+                 "item renumerado em 2026-11-28, era 9.4, fig_9-4b). "
                 "Não é troca de regra do IN10 para todo e qualquer uso: o IN10 segue com a regra (a), o setor declarado "
                 "no endereço."),
     "apuracao": ("lote 111 (09_registro_de_trabalho/relatorios_claude_code/lote_111_bairro_regra_fig94.md): os números "

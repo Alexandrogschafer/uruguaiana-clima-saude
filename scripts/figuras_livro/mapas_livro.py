@@ -948,7 +948,7 @@ def fig_9_1(saida):
                  "ativos": "IN01 (livre); TB02 (livre); TB09 (livre)"}
 
 
-# ---------------------------------------------------------------- 9.3 comparação das delimitações (rodada A32)
+# ---------------------------------------------------------------- 9.2 comparação das delimitações (rodada A32; item renumerado em 2026-11-28, era 9.3)
 # Pequenos mapas lado a lado, um por fonte, na mesma extensão, na mesma escala e com a mesma base (bairros e água), mais
 # um quadro-síntese com os quatro contornos. Substitui a figura candidata F3167 (todos os contornos num mapa só, quadro
 # largo demais). Lê os arquivos brutos registrados como livres (RD03, RD04, IN17, IN01); o PNG do IN16 não é usado.
@@ -1017,7 +1017,7 @@ def _linhas(ax, geoms, **kw):
             ax.plot(x, y, solid_capstyle="butt", dash_capstyle="butt", **kw)
 
 
-def fig_9_3(saida):
+def fig_9_2(saida):
     arq_b, arq_ag = G / "bairros.geojson", R / "vetor" / "hidrografia-area-agua_osm_atual_vetorial.gpkg"
     for a_ in (ARQ_JANELA_SGB, arq_b, arq_ag):
         if not a_.exists():
@@ -1342,7 +1342,7 @@ def fig_11_2_painel(saida):
 # ---------------------------------------------------------------- 5.4 variação da população 2010–2022 (rodada A37)
 # Antes cópia sem reprocessamento do mapa A4 de scripts/processamento/dinamica_populacional_relativo.py. Classes, limiares
 # e cores (DIV5) são os do produto PD07, para não mudar a leitura: variação da área − variação do município, em p.p.
-# Mudanças da A37: recorte da área urbana pela janela do SGB (a mesma da 9.2 e da 11.2) com folga; encarte do município
+# Mudanças da A37: recorte da área urbana pela janela do SGB (a mesma da 9.4, item renumerado em 2026-11-28, era 9.2; e a da 11.2) com folga; encarte do município
 # inteiro com o recorte marcado; áreas de baixa densidade com a cor da classe dessaturada e textura fina de pontos (rodada
 # A39; ver VAR_FATOR_CROMA); fundo fora do município hachurado, distinto de "perto da média".
 ARQ_PD07 = P / "dinamica_populacional" / "populacao-mudanca_ibge-censo_2010-2022_area-comparavel.gpkg"
