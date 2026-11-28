@@ -1,8 +1,13 @@
 """Bairro pelo setor declarado no endereço (CNEFE 2022) × bairro pela malha que contém o ponto (rodada A36).
 
-O livro usa duas regras: os mapas usam a malha de bairros do IBGE (agregação dos setores de 2022); a tabela de
-exposição por bairro (IN10, figura 9.4) usa o setor declarado em cada endereço do CNEFE. Este roteiro mede quanto as
-duas regras divergem na cidade inteira e o efeito no IN10, sem substituí-lo.
+Duas regras: os mapas usam a malha de bairros do IBGE (agregação dos setores de 2022); a tabela de exposição por
+bairro do IN10 usa o setor declarado em cada endereço do CNEFE. Este roteiro mede quanto as duas regras divergem na
+cidade inteira e o efeito no IN10, sem alterá-lo.
+
+Decisão do responsável (2026-11-28, registrada no lote 112; apuração do lote 111): a regra de bairro adotada pelo
+livro é a (b), o polígono da malha de bairros do IBGE 2022 que contém o endereço; a figura 9.4 do livro é a
+fig_9-4b_exposicao-por-bairro-malha. A decisão vale para o livro; o IN10 segue com a regra (a) e com a conferência
+no QGIS pendente. O texto da decisão fica em DECISAO_LIVRO e vai aos .json da tabela (b) e dos pares de bairros.
 
 Setor declarado: o COD_SETOR do registro do CNEFE é o código PRELIMINAR de 2022. Ele é levado ao código de divulgação
 pela ligação oficial do histórico de formação dos setores (a mesma do roteiro dinamica_populacional_2022.py). Quando
@@ -55,6 +60,19 @@ COTAS = (833, 952, 1205, 1252)
 SEM_SETOR_RURAL = "(sem bairro — setor rural)"  # rótulo do IN10
 FORA_MALHA = "(fora da malha de bairros)"
 LIMIAR_PCT, LIMIAR_END = 1.0, 50
+# lote 112: decisão do responsável sobre a regra de bairro do livro (gravada nos .json da tabela (b) e dos pares)
+DECISAO_LIVRO = {
+    "data": "2026-11-28",
+    "registrada_em": "lote 112",
+    "decidido_por": "responsável",
+    "regra_adotada_pelo_livro": "(b) bairro pela malha: o polígono da malha de bairros do IBGE 2022 que contém o endereço",
+    "alcance": ("regra adotada pelo livro (capítulo 9; a figura 9.4 do livro é a fig_9-4b_exposicao-por-bairro-malha). "
+                "Não é troca de regra do IN10 para todo e qualquer uso: o IN10 segue com a regra (a), o setor declarado "
+                "no endereço."),
+    "apuracao": ("lote 111 (09_registro_de_trabalho/relatorios_claude_code/lote_111_bairro_regra_fig94.md): os números "
+                 "de bairro impressos no capítulo 9, na cota de 1.252 cm, são os da tabela (b)"),
+    "continua_pendente": "conferência do IN10 no QGIS (fora desta decisão)",
+}
 
 
 def meta(caminho: Path, **kw) -> None:
@@ -155,7 +173,8 @@ def main() -> None:
     pares.loc[pares.universo != "espécie 1", "pop_estimada"] = np.nan
     arq = SAIDA / f"{NOME}_pares-de-bairros.csv"
     pares[["universo", "bairro_pela_malha", "bairro_pelo_setor_declarado", "enderecos", "pop_estimada"]].to_csv(arq, index=False)
-    meta(arq, codigo_ibge=cod, descricao="pares de bairros trocados entre as regras (bairro pela malha -> bairro pelo setor declarado); população só na espécie 1, pelo critério do IN10",
+    meta(arq, codigo_ibge=cod, decisao_regra_bairro_livro=DECISAO_LIVRO,
+         descricao="pares de bairros trocados entre as regras (bairro pela malha -> bairro pelo setor declarado); população só na espécie 1, pelo critério do IN10",
          resumo=[todos, um], cnefe=info)
     # por setor: onde se concentram os divergentes (espécie 1)
     por_setor = esp1[esp1.setor_diverge].groupby(["setor_declarado", "setor_que_contem", "bairro_pelo_setor_declarado", "bairro_pela_malha"]).agg(
@@ -190,7 +209,9 @@ def main() -> None:
     arq_b = SAIDA / f"{NOME_B}.csv"
     tabs["b"].round(1).to_csv(arq_b, index=False)
     meta(arq_b, codigo_ibge=cod, regra="(b) bairro pela malha: polígono de bairro do IBGE 2022 que contém o endereço",
-         produto_paralelo_de=str(ARQ_IN10.relative_to(RAIZ)), atencao="NÃO substitui o IN10, que usa a regra (a), o setor declarado no endereço. A escolha da regra do livro é do responsável.",
+         produto_paralelo_de=str(ARQ_IN10.relative_to(RAIZ)), atencao=("Regra de bairro adotada pelo livro (decisão do responsável de 2026-11-28, lote 112; ver decisao_regra_bairro_livro). "
+                 "O IN10 segue com a regra (a), o setor declarado no endereço, e com a conferência no QGIS pendente."),
+         decisao_regra_bairro_livro=DECISAO_LIVRO,
          definicao_exposicao="cumulativa (união das manchas de cota <= X), como o IN10", metodo_populacao="população do setor 2022 (declarado) repartida igualmente entre os endereços do setor, como o IN10",
          rotulo_sem_bairro=f"{FORA_MALHA}: endereço fora de todo polígono de bairro (zona rural)", conferencia_regra_a=conf_in10)
     # comparação por bairro e cota

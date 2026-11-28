@@ -1009,9 +1009,10 @@ def fig_9_2(saida):
 
 
 # ---------------------------------------------------------------- 9.4 exposição por bairro (rodada A37)
-# Duas versões idênticas em tudo menos na regra de bairro; nenhuma substitui a outra (a escolha é do responsável).
+# Duas versões idênticas em tudo menos na regra de bairro. O livro usa a b: decisão do responsável de 2026-11-28,
+# registrada no lote 112 (apuração do lote 111). A a fica como comparação, fora do livro; o IN10 segue com a regra a.
 #   a: bairro do setor censitário declarado no endereço do CNEFE (regra do IN10);
-#   b: bairro pelo polígono de bairro do IBGE 2022 que contém o endereço (produto paralelo da rodada A36).
+#   b: bairro pelo polígono de bairro do IBGE 2022 que contém o endereço (tabela da rodada A36; regra do livro).
 EXPO_COTA_CM = 1252
 EXPO_MIN_PESSOAS = 100  # bairros com 100 pessoas ou mais na mancha em alguma das regras; os outros vão em nota
 EXPO_REGRAS = {
@@ -1020,10 +1021,11 @@ EXPO_REGRAS = {
           "ativos": "IN10 (depende de conferência no QGIS)",
           "fonte_regra": "bairro = o do setor censitário de 2022 declarado no endereço do CNEFE (regra do IN10)"},
     "b": {"arq": P / "exposicao_inundacao" / "bairros-expostos-por-cota-pela-malha_sgb-ibge-cnefe_2022_bairro.csv",
-          "rodape": "Regra de bairro: o polígono de bairro do IBGE 2022 que contém o endereço (produto paralelo da rodada A36; não substitui o IN10).",
-          "ativos": ("IN10 (depende de conferência no QGIS; regra pela malha, produto paralelo da rodada A36, que não substitui o IN10); "
-                     "TB02 (livre; malha de bairros do IBGE 2022, usada só na atribuição)"),
-          "fonte_regra": "bairro = o polígono de bairro do IBGE 2022 que contém o endereço (produto paralelo da rodada A36)"},
+          "rodape": "Bairro de cada endereço: o polígono da malha de bairros do IBGE (2022) que contém o endereço.",
+          "ativos": ("IN10 (depende de conferência no QGIS); regra de bairro adotada pelo livro: a malha (polígono de bairro do "
+                     "IBGE 2022 que contém o endereço), decisão do responsável de 2026-11-28 registrada no lote 112 (apuração "
+                     "do lote 111); TB02 (livre; malha de bairros do IBGE 2022, usada só na atribuição)"),
+          "fonte_regra": "bairro = o polígono da malha de bairros do IBGE 2022 que contém o endereço"},
 }
 
 
@@ -1326,7 +1328,7 @@ FIGURAS = [
     ("fig_9-1_manchas-sgb-quatro-cotas", "9", "9.1", M.fig_9_1),
     ("fig_9-2_agua-satelite-x-nivel", "9", "9.2", fig_9_2),
     ("fig_9-3_comparacao-delimitacoes", "9", "9.3", M.fig_9_3),
-    # 9.4 em duas versões, só a regra de bairro muda; nenhuma substitui a outra (escolha do responsável)
+    # 9.4 em duas versões, só a regra de bairro muda; o livro usa a b (decisão registrada no lote 112), a a é comparação
     ("fig_9-4a_exposicao-por-bairro-setor-declarado", "9", "9.4", functools.partial(fig_9_4, regra="a")),
     ("fig_9-4b_exposicao-por-bairro-malha", "9", "9.4", functools.partial(fig_9_4, regra="b")),
     ("fig_10-1_spi12", "10", "10.1", fig_10_1),
