@@ -978,6 +978,45 @@ def congelar_fonte_bruta(caminho: Path, *, script: str | None = None, esperado: 
     return meta
 
 
+# ------------------------------------------------------------------ edição de nota (lote 122)
+# Campos de nota que o responsável ou o registro gravam e que esta função NÃO edita (são registro, não texto livre).
+NOTAS_PROTEGIDAS = ("nota_conferencia", "nota_regeneracao")
+
+
+def editar_nota(caminho_json: Path, campo: str, texto: str, *, motivo: str, data: str | None = None) -> dict:
+    """Edita UM campo de nota de um .json de produto e preserva todos os outros (lote 122).
+
+    Para corrigir texto de nota (ex.: caminho local com nome de usuário que escapou para uma nota de verificação) sem
+    regravar o .json à mão. Só aceita campo existente cujo nome começa com "nota" e cujo valor é texto, fora de
+    NOTAS_PROTEGIDAS. Nada mais muda: ordem das chaves, indentação, sha256, status, conferência e congelamento ficam
+    como estavam (uma nota não muda o produto). A edição fica registrada em "historico_de_notas", com o campo, a data,
+    o motivo e o sha256 do texto anterior — o texto anterior não é copiado, porque a razão da edição pode ser
+    justamente tirá-lo do arquivo. Devolve o .json gravado.
+    """
+    caminho_json = Path(caminho_json)
+    bruto = caminho_json.read_text(encoding="utf-8")
+    meta = json.loads(bruto)
+    if not campo.startswith("nota") or campo in NOTAS_PROTEGIDAS:
+        raise ValueError(f"{campo!r} não é campo de nota editável (só 'nota…', fora de {NOTAS_PROTEGIDAS})")
+    if campo not in meta:
+        raise KeyError(f"{_rel(caminho_json)}: campo {campo!r} não existe; editar_nota não cria campo")
+    if not isinstance(meta[campo], str) or not isinstance(texto, str):
+        raise TypeError(f"{campo!r}: só nota de texto")
+    if not motivo or not motivo.strip():
+        raise ValueError("motivo é obrigatório")
+    anterior = meta[campo]
+    if anterior == texto:
+        return meta
+    meta[campo] = texto
+    hist = meta.get("historico_de_notas", [])
+    hist.append({"campo": campo, "data": data or _hoje(), "motivo": motivo,
+                 "sha256_texto_anterior": hashlib.sha256(anterior.encode("utf-8")).hexdigest()})
+    meta["historico_de_notas"] = hist
+    _gravar_json(caminho_json, meta, _indent_de(bruto))
+    logger.info("nota editada: %s, campo %s (%s)", _rel(caminho_json), campo, motivo)
+    return meta
+
+
 if __name__ == "__main__":
     import argparse
 

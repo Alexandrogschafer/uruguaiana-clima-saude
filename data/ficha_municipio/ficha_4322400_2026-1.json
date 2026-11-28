@@ -3,7 +3,7 @@
  "codigo_ibge": "4322400",
  "edicao": "2026.1",
  "data_corte": "2026-11-28",
- "data_processamento_utc": "2026-11-28T22:55:04+00:00",
+ "data_processamento_utc": "2026-11-28T23:16:30+00:00",
  "script": "scripts/processamento/ficha_municipio.py",
  "transformacao_aplicada": "um registro por indicador do dicionário; valores lidos dos produtos do projeto e, nas tendências, recalculados sem arredondar e conferidos contra o produto registrado nas casas dele",
  "formato": "separador ;, UTF-8 com BOM, vírgula decimal; números sem arredondar (repr do float); vazio = não se aplica ao campo",
@@ -34,6 +34,7 @@
  },
  "apuracao_ano_terminal_grade": {
   "Tmax": {
+   "variavel": "Tmax",
    "recorte": "pixel urbano do BR-DWGD",
    "centro_lonlat": [
     -57.05,
@@ -49,6 +50,7 @@
     10.428515906826691,
     10.4435582830683
    ],
+   "ultimo_dia_com_entrada_na_vizinhanca": "2025-08-17",
    "ultimo_ano_valido": 2024,
    "anos_abaixo_do_limiar": [
     1971,
@@ -132,6 +134,7 @@
    }
   },
   "Tmin": {
+   "variavel": "Tmin",
    "recorte": "pixel urbano do BR-DWGD",
    "centro_lonlat": [
     -57.05,
@@ -147,6 +150,7 @@
     10.428515906826691,
     10.4435582830683
    ],
+   "ultimo_dia_com_entrada_na_vizinhanca": "2025-08-17",
    "ultimo_ano_valido": 2024,
    "anos_abaixo_do_limiar": [
     1971,
@@ -230,6 +234,7 @@
    }
   },
   "pr": {
+   "variavel": "pr",
    "recorte": "pixel urbano do BR-DWGD",
    "centro_lonlat": [
     -57.05,
@@ -249,6 +254,7 @@
     10.4435582830683,
     12.716169104241807
    ],
+   "ultimo_dia_com_entrada_na_vizinhanca": "2025-12-31",
    "ultimo_ano_valido": 2025,
    "anos_abaixo_do_limiar": [
     1971,
@@ -347,7 +353,7 @@
   },
   {
    "arquivo": "data/ficha_municipio/dicionario_indicadores.csv",
-   "sha256": "eb1a2ef09ee370ff13adc042bfb44ca0b03c253f8ce6357fc6eaf9375047cccb"
+   "sha256": "8fc7b2eb044eea3961406b4efcd3c75464f27b98a81b8ff525bf379cbaa5faca"
   },
   {
    "arquivo": "data/geoportal/cobertura-movel-anatel.geojson",
@@ -490,5 +496,5 @@
    "sha256": "57f7292c6d2803ad0d118a43f25d83c5a87e910daa6c4205e828f6fa19a781b4"
   }
  ],
- "sha256": "14e31127cafad88abf526e1229a6f1e241002e41da582596d86862a3bdd61bd7"
+ "sha256": "6143775de8a907f233413a33d5bf0d209c8f246a14f9cfd30b3838ca1aa614cb"
 }

@@ -1,7 +1,7 @@
 {
  "produto": "dicionario_indicadores.csv",
  "escopo": "programa inteiro (todos os municípios); escrito à mão, não gerado",
- "data_processamento_utc": "2026-11-28T22:55:04+00:00",
+ "data_processamento_utc": "2026-11-28T23:16:30+00:00",
  "validado_por": "scripts/processamento/ficha_municipio.py",
  "regras": {
   "id": "DIM-00, estável e nunca reusado; acréscimo só por append",
@@ -47,5 +47,5 @@
   "inundacao": 3,
   "riscos": 3
  },
- "sha256": "eb1a2ef09ee370ff13adc042bfb44ca0b03c253f8ce6357fc6eaf9375047cccb"
+ "sha256": "8fc7b2eb044eea3961406b4efcd3c75464f27b98a81b8ff525bf379cbaa5faca"
 }

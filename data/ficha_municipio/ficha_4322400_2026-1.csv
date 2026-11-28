@@ -43,7 +43,7 @@ INF-02;47,43;medido;;SINISA;2026-11-07;"dados abertos (planilhas públicas, sem 
 INF-03;60,15;medido;;SINISA;2026-11-07;"dados abertos (planilhas públicas, sem login; dado autodeclarado pelo prestador e pelo município)";;IF09;"livre; selo conferido";8.3;"ano de referência 2024; prestador BRK Ambiental - Uruguaiana S.A.";2024;;
 INF-04;8,09;medido;;ANEEL, indicadores de continuidade;2026-11-08;dados abertos (ANEEL);;IF01;"livre; selo conferido";8.2;"ano 2025; FEC 3,17";2025;;
 INF-05;72,7474971842366;medido;;ANATEL, painel de cobertura por setor;2026-08-11;dados abertos;;IF02;"livre; sem selo";8.1;"trimestre 2026-06; 17 setores abaixo de 50 %, 4144,947761478618 km² de 5697,718714612731 km²; 4 setores sem dado no denominador";2026;;
-RIS-01;22;medido;;S2ID (SEDEC/MIDR), consolidado com DOE-RS e portal municipal;2026-11-24;herda das fontes;;RD01;"livre; selo conferido";;"eventos de 1977 a 2026; 10 por inundação";2026;;
+RIS-01;22;medido;;S2ID (SEDEC/MIDR), consolidado com DOE-RS e portal municipal;2026-11-24;herda das fontes;;RD01;"livre; selo conferido";;"janela 2003–2026; reconhecimentos de 2004 a 2026; 10 por inundação";2026;;
 RIS-02;6112;medido;;S2ID (SEDEC/MIDR);2026-11-24;herda das fontes;;RD01;"livre; selo conferido";;evento de 2014-07-04 (inundação);2026;;
 RIS-03;0,64;medido;;AdaptaBrasil MCTI;2026-11-07;"CC BY-SA (registros AdaptaBrasil no catálogo BIG/INPE; a API não informa)";;RD08;"livre; sem selo";12.2;classe Alto;2020;;
 CAP-01;sim;medido;;ANA, HidroWeb;2026-11-06;dados abertos;;IN04;"livre; selo conferido";3.1;"estação ANA 77150000; 86 anos com valor (1940–2026); 83 anos completos (1942–2025)";2026;;

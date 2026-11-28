@@ -330,6 +330,28 @@ with tempfile.TemporaryDirectory() as d:
         cf.comparar_downloads(atu, raiz / "data" / "processed" / "deriv.csv", ["a"], raiz=raiz); ok("11j comparar com produto: recusa", False)
     except cf.CongelamentoRecusadoError:
         ok("11j comparar com arquivo de data/processed/: recusa", True)
+# 12) lote 122: editar_nota — muda só a nota, preserva o resto, registra a edição, recusa o que não é nota
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d); jj = d / "prod.json"
+    orig = {"produto": "p.csv", "sha256": "abc", "status": "verificado por recálculo", "congelado": True,
+            "nota_verificacao": "comparação em /caminho/local/com/usuario/x.csv", "nota_conferencia": "do responsável", "lista": [1, 2]}
+    jj.write_text(json.dumps(orig, ensure_ascii=False, indent=1), encoding="utf-8")
+    m = cf.editar_nota(jj, "nota_verificacao", "comparação em x.csv (fora do repositório)", motivo="tirar caminho local")
+    g = J(jj)
+    ok("12 nota trocada", g["nota_verificacao"] == "comparação em x.csv (fora do repositório)")
+    ok("12 demais campos intactos", all(g[k] == orig[k] for k in orig if k != "nota_verificacao"))
+    ok("12 ordem das chaves preservada", list(g)[:len(orig)] == list(orig))
+    ok("12 indentação preservada", jj.read_text(encoding="utf-8").splitlines()[1].startswith(' "'))
+    ok("12 histórico sem o texto anterior", len(g["historico_de_notas"]) == 1 and "/caminho/local" not in json.dumps(g["historico_de_notas"]))
+    for campo, erro in (("status", ValueError), ("nota_conferencia", ValueError), ("nota_inexistente", KeyError)):
+        try:
+            cf.editar_nota(jj, campo, "x", motivo="teste"); ok(f"12 recusa {campo}", False)
+        except erro:
+            ok(f"12 recusa {campo}", True)
+    try:
+        cf.editar_nota(jj, "nota_verificacao", "y", motivo=" "); ok("12 recusa motivo vazio", False)
+    except ValueError:
+        ok("12 recusa motivo vazio", True)
 falhas = [n for n, c, _ in R if not c]
 print(f"\n{len(R) - len(falhas)}/{len(R)} verificações ok" + (f"; falhas: {falhas}" if falhas else ""))
 sys.exit(1 if falhas else 0)

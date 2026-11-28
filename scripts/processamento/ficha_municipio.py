@@ -53,6 +53,7 @@ from pyproj import Geod
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
 import tendencia  # noqa: E402
+import janela_por_variavel as JV  # noqa: E402
 from periodo_livro import FIM_TESTE, regua_janela  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -188,66 +189,15 @@ def registro_ativos() -> dict[str, dict]:
 
 # ---------------------------------------------------------------- ano terminal da grade
 def apurar_fim_grade(codigo_ibge: str, var: str) -> int | None:
-    """Último ano em que a estação de entrada da variável `var` alimentou o pixel urbano do BR-DWGD, apurado do dado.
-
-    Recorte: o pixel urbano do produto mensal (célula de 0,1° mais próxima do centroide da área urbanizada), lido do
-    .json de data/processed/clima_br-dwgd_1961-2025_mensal.csv, que precisa ser do mesmo código IBGE.
-    Entrada: observed_data/<var>.npz do BR-DWGD (dia × estação, nacional), lido sem pickle (dado de terceiro).
-    Critério: num dia, o recorte é alimentado se há estação com valor válido na célula ou nas oito vizinhas
-    (|Δlon| e |Δlat| ≤ 1,5 célula). O ano conta se isso vale em pelo menos 80 % dos dias. O ano terminal é o último
-    ano que conta. Anos abaixo do limiar no meio da série NÃO são recortados (janela sem recorte de ponta).
-    Grava também o raio do critério (distância do centro ao canto da vizinhança) e a mediana, no ano terminal, da
-    distância da estação de entrada mais próxima com valor no dia.
-    """
-    j = ler_json("data/processed/clima_br-dwgd_1961-2025_mensal.json")
-    if str(j.get("codigo_ibge")) != str(codigo_ibge):
-        raise SystemExit(f"o produto mensal do BR-DWGD é do município {j.get('codigo_ibge')}, não de {codigo_ibge}: "
-                         f"rode scripts/download/clima_br_dwgd.py --codigo-ibge {codigo_ibge}")
-    lon, lat = (float(x) for x in j["pixels"][var]["pixel_urbano_centro"])
-    rel = f"data/raw/br_dwgd/observed_data/{var}.npz"
-    p = RAIZ / rel
-    if not p.exists():
-        raise SystemExit(f"entrada ausente: {rel} (scripts/download/clima_br_dwgd_entradas_observadas.py --variavel {var}"
-                         " ou, para Tmax, clima_br_dwgd_estacoes_entrada.py)")
-    LIDOS[rel] = sha256(p)
-    with np.load(p, allow_pickle=False) as f:
-        ll = f["lat_lon_alt"]
-        la, lo = ll[:, 0].astype(float), ll[:, 1].astype(float)
-        tol = 1.5 * RES_GRADE + 1e-6
-        idx = np.where((np.abs(lo - lon) <= tol) & (np.abs(la - lat) <= tol))[0]
-        dados = f["data"]
-        n_dias = dados.shape[0]
-        dados = dados[:, idx]  # só a vizinhança (pr.npz tem 14 mil estações)
-    dias = pd.date_range("1961-01-01", periods=n_dias, freq="D")
-    if dias[-1] != pd.Timestamp("2025-12-31"):
-        raise SystemExit(f"{var}.npz com {n_dias} dias: esperado 1961-01-01 a 2025-12-31")
-    geod = Geod(ellps="WGS84")
-    _, _, dist = geod.inv(np.full(len(idx), lon), np.full(len(idx), lat), lo[idx], la[idx])
-    dist_km = dist / 1000
-    valido = np.isfinite(dados)
-    fr = pd.Series(valido.any(axis=1), index=dias).groupby(dias.year).mean()
-    contam = fr.index[fr >= LIMIAR_ALIMENTACAO]
-    # Recorte que nunca teve estação de entrada a até uma célula: sem ano terminal; os indicadores ficam 'inexistente'
-    # na ficha (a série existe, mas é interpolação distante em todos os anos).
-    fim = int(contam.max()) if len(contam) else None
-    raio = max(geod.inv(lon, lat, lon + sx * 1.5 * RES_GRADE, lat + sy * 1.5 * RES_GRADE)[2]
-               for sx in (-1, 1) for sy in (-1, 1)) / 1000
-    d_dia = pd.Series(np.where(valido, dist_km[None, :], np.inf).min(axis=1), index=dias)
-    d_fim = float(d_dia[(d_dia.index.year == fim) & np.isfinite(d_dia)].median()) if fim else None
-    dentro = (np.abs(lo[idx] - lon) <= RES_GRADE / 2 + 1e-6) & (np.abs(la[idx] - lat) <= RES_GRADE / 2 + 1e-6)
-    FIM[var] = fim
-    APURACAO[var] = {
-        "recorte": "pixel urbano do BR-DWGD", "centro_lonlat": [round(lon, 4), round(lat, 4)], "entrada": rel,
-        "criterio": f"estação com {var} válido na célula ou nas oito vizinhas, em ≥ 80 % dos dias do ano",
-        "raio_criterio_km": raio, "distancia_estacao_entrada_km_mediana_no_ano_terminal": d_fim,
-        "estacoes_de_entrada_dentro_da_celula": int(dentro.sum()), "estacoes_de_entrada_na_vizinhanca": int(len(idx)),
-        "distancias_km_das_estacoes_da_vizinhanca": sorted(float(x) for x in dist_km),
-        "ultimo_ano_valido": fim,
-        "anos_abaixo_do_limiar": [int(a) for a in fr.index[fr < LIMIAR_ALIMENTACAO]],
-        "fracao_de_dias_alimentados_por_ano": {str(int(a)): float(v) for a, v in fr.items()},
-    }
-    log.info("ano terminal da grade, %s (pixel urbano %.2f, %.2f): %s", var, lon, lat, fim)
-    return fim
+    """Ano terminal da variável `var` no pixel urbano, apurado do dado de entrada (scripts/utils/janela_por_variavel.py,
+    lote 122; o critério é o do lote 120: estação na célula ou nas oito vizinhas, em ≥ 80 % dos dias do ano)."""
+    reg = dict(JV.apurar(codigo_ibge, var))
+    for e in reg.pop("entradas"):
+        LIDOS[e["arquivo"]] = e["sha256"]
+    FIM[var] = reg["ultimo_ano_valido"]
+    APURACAO[var] = reg
+    log.info("ano terminal da grade, %s (pixel urbano %s): %s", var, reg["centro_lonlat"], FIM[var])
+    return FIM[var]
 
 
 # ---------------------------------------------------------------- valores
@@ -507,9 +457,12 @@ VALORES = {
     "INF-04": lambda: (lambda e: (lambda a, v: {"valor": v, "observacao": f"ano {a}; FEC {num(float(e.loc[e.ano == a, 'fec_interrupcoes'].iloc[0]))}"})(
         *ultimo(e, "dec_horas", lambda d: d.parcial.astype(str) == "False")))(ler("data/processed/energia-continuidade_aneel_2000-2026_anual.csv")),
     "INF-05": cobertura,
+    # lote 122: janela 2003– (Série Histórica do S2ID, primeira fonte federal de reconhecimento); valor inalterado
     "RIS-01": lambda: (lambda d: {"valor": float((d.nivel_fed.astype(str) == "True").sum()),
-                                  "observacao": f"eventos de {d.data_evento.dropna().min()[:4]} a {d.data_evento.dropna().max()[:4]}; "
-                                                f"{int(((d.nivel_fed.astype(str) == 'True') & (d.tipo_evento == 'inundação')).sum())} por inundação"})(desastres()),
+                                  "observacao": f"janela 2003–{d.data_evento.dropna().max()[:4]}; reconhecimentos de "
+                                                f"{d[d.nivel_fed.astype(str) == 'True'].data_evento.min()[:4]} a {d.data_evento.dropna().max()[:4]}; "
+                                                f"{int(((d.nivel_fed.astype(str) == 'True') & (d.tipo_evento == 'inundação')).sum())} por inundação"})(
+        desastres().query("data_evento >= '2003'")),
     "RIS-02": lambda: (lambda d: {"valor": float(d.dh_desabrigados_desalojados.max()),
                                   "observacao": f"evento de {d.loc[d.dh_desabrigados_desalojados.idxmax(), 'data_evento']} "
                                                 f"({d.loc[d.dh_desabrigados_desalojados.idxmax(), 'tipo_evento']})"})(desastres()),
