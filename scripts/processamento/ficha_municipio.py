@@ -2,7 +2,7 @@
 Ficha do município (lote 119): um registro por indicador do dicionário, sempre todos, para uma edição.
 
 O dicionário (data/ficha_municipio/dicionario_indicadores.csv) vale para o programa inteiro e é escrito à mão:
-acréscimo só por append, id nunca reusado; indicador que sai fica com situacao = aposentado, não é apagado.
+acréscimo só por append, id nunca reusado; indicador que sai fica com vigencia = aposentado, não é apagado.
 Esta rotina NÃO escreve o dicionário: só o valida e grava o .json irmão dele.
 
 A ficha não gera o livro e não é resumo dele: todo número impresso deve existir aqui; nem todo número daqui vai
@@ -13,13 +13,18 @@ como no produto, bate com o produto, e para se não bater.
 
 Janela (lote 120, decisão do responsável): a série completa disponível, SEM recorte de ponta, terminando no último
 ano em que a fonte efetivamente alimentou o recorte. Para a grade climática esse ano é APURADO do dado de entrada
-(apurar_fim_grade): o último ano em que, em pelo menos 80 % dos dias, houve estação de entrada com Tmax válida na
-célula do recorte ou nas oito vizinhas (BR-DWGD observed_data/Tmax.npz). O ano terminal de cada indicador vai para a
-coluna ultimo_ano_valido da ficha; o dicionário registra o critério (criterio_do_ano_terminal).
+(apurar_fim_grade): o último ano em que, em pelo menos 80 % dos dias, houve estação de entrada com valor válido da
+PRÓPRIA variável do indicador (chuva: pr.npz; máxima: Tmax.npz; mínima: Tmin.npz; lote 121) na célula do recorte ou
+nas oito vizinhas. O ano terminal de cada indicador vai para a coluna ultimo_ano_valido da ficha, com o raio do
+critério e a distância da estação de entrada; o dicionário registra o critério (criterio_do_ano_terminal).
+Estatística calculada pelo projeto tem janela derivada; normal publicada por terceiro, com período próprio, é
+periodo_fixo (lote 121).
 
-Estados: medido, ausente, nao_se_aplica, nao_coletado (motivo obrigatório quando não for medido).
-Dimensão capacidade: valor sim/nao e estado sempre medido; a ausência do instrumento é o valor. Onde o projeto
-não coletou a informação, a rotina grava nao_coletado com motivo (não presume "nao").
+Situação (lote 121, domínio fechado): medido (há valor apurado), nao_coletado (não levantado por este projeto ainda),
+inexistente (o instrumento ou o dado não existe), nao_divulgado (existe, a fonte o tem e não publica: sigilo).
+nao_coletado e inexistente nunca se confundem. Campo de valor vazio sempre que situacao != medido; nada de sentinela.
+Motivo obrigatório quando não for medido. Capacidade: valor sim/nao quando medido; instrumento verificado como
+inexistente vai como situacao inexistente, não como "nao".
 
 Nada de dado pessoal: só agregados. Pontos de endereço não são lidos (só tabelas agregadas por cota).
 Não lê data/campo/ nem data/auditoria_cnes/.
@@ -43,6 +48,7 @@ from pathlib import Path
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+from pyproj import Geod
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
@@ -57,12 +63,20 @@ DIC = PASTA / "dicionario_indicadores.csv"
 P = RAIZ / "data" / "processed"
 CAMPOS_DIC = ["id", "dimensao", "nome", "definicao", "unidade_de_medida", "janela", "ultimo_ano_valido",
               "criterio_do_ano_terminal", "nota_janela", "metodo", "tipo",
-              "unidade_fenomeno", "unidade_dado", "unidade_decisao", "fonte_padrao", "produto_origem", "situacao"]
-CAMPOS_FICHA = ["id", "valor", "estado", "motivo_do_estado", "fonte", "acesso", "licenca", "incerteza", "ativo",
-                "conferido", "figura", "observacao", "ultimo_ano_valido"]
+              "instancia", "unidade_fenomeno", "unidade_dado", "unidade_decisao", "fonte_padrao", "produto_origem",
+              "vigencia"]
+CAMPOS_FICHA = ["id", "valor", "situacao", "motivo_da_situacao", "fonte", "acesso", "licenca", "incerteza", "ativo",
+                "conferido", "figura", "observacao", "ultimo_ano_valido", "raio_criterio_km",
+                "distancia_estacao_entrada_km"]
 DIMENSOES = {"territorio", "populacao", "clima", "rio", "inundacao", "saude", "economia", "infraestrutura", "riscos",
              "capacidade"}
-ESTADOS = {"medido", "ausente", "nao_se_aplica", "nao_coletado"}
+SITUACOES = {
+    "medido": "há valor apurado",
+    "nao_coletado": "não foi levantado por este projeto ainda",
+    "inexistente": "o instrumento ou o dado não existe",
+    "nao_divulgado": "existe, a fonte o tem e não o publica (sigilo estatístico)",
+}
+INSTANCIAS = {"municipal", "estadual", "federal", "binacional", "nao_coletado"}
 TETO = 60
 CRITERIOS = {
     "estacao_de_entrada": "último ano com estação de entrada alimentando o recorte (grade climática), apurado do dado",
@@ -74,7 +88,11 @@ CRITERIOS = {
 }
 RES_GRADE = 0.1          # BR-DWGD, 0,1°
 LIMIAR_ALIMENTACAO = 0.8  # fração mínima de dias do ano com estação de entrada (mesma régua dos 80 % do projeto)
-FIM_GRADE: int | None = None
+# variável de entrada da grade de cada indicador com criterio estacao_de_entrada (lote 121)
+VAR_GRADE = {"CLI-01": "pr", "CLI-08": "pr", "CLI-09": "pr", "CLI-12": "pr",
+             "CLI-03": "Tmax", "CLI-04": "Tmax", "CLI-05": "Tmax", "CLI-10": "Tmax", "CLI-11": "Tmax",
+             "CLI-06": "Tmin", "CLI-07": "Tmin"}
+FIM: dict[str, int | None] = {}
 APURACAO: dict = {}
 LIDOS: dict[str, str] = {}  # arquivo -> sha256, para o .json da ficha
 
@@ -148,12 +166,12 @@ def consolidado(serie: str, recorte: str, periodo: str) -> dict:
     return x.iloc[0].to_dict()
 
 
-def confere_consolidado(serie: str, recorte: str, ini: int) -> dict | None:
+def confere_consolidado(serie: str, recorte: str, ini: int, fim: int) -> dict | None:
     """O produto consolidado foi gravado com fim em 2024; só serve de conferência se o ano apurado for o mesmo."""
-    if FIM_GRADE != FIM_TESTE:
-        log.warning("ano terminal apurado %s ≠ %s do produto consolidado: %s sem conferência", FIM_GRADE, FIM_TESTE, serie)
+    if fim != FIM_TESTE:
+        log.warning("ano terminal apurado %s ≠ %s do produto consolidado: %s sem conferência contra produto", fim, FIM_TESTE, serie)
         return None
-    return consolidado(serie, recorte, f"{ini}-{FIM_GRADE}")
+    return consolidado(serie, recorte, f"{ini}-{fim}")
 
 
 def catalogo() -> dict[str, dict]:
@@ -169,55 +187,67 @@ def registro_ativos() -> dict[str, dict]:
 
 
 # ---------------------------------------------------------------- ano terminal da grade
-def apurar_fim_grade(codigo_ibge: str) -> int | None:
-    """Último ano em que a estação de entrada alimentou o pixel urbano do BR-DWGD, apurado do dado de entrada.
+def apurar_fim_grade(codigo_ibge: str, var: str) -> int | None:
+    """Último ano em que a estação de entrada da variável `var` alimentou o pixel urbano do BR-DWGD, apurado do dado.
 
     Recorte: o pixel urbano do produto mensal (célula de 0,1° mais próxima do centroide da área urbanizada), lido do
     .json de data/processed/clima_br-dwgd_1961-2025_mensal.csv, que precisa ser do mesmo código IBGE.
-    Entrada: observed_data/Tmax.npz do BR-DWGD (dia × estação, nacional), lido sem pickle (dado de terceiro).
-    Critério: num dia, o recorte é alimentado se há estação com Tmax válida na célula ou nas oito vizinhas
+    Entrada: observed_data/<var>.npz do BR-DWGD (dia × estação, nacional), lido sem pickle (dado de terceiro).
+    Critério: num dia, o recorte é alimentado se há estação com valor válido na célula ou nas oito vizinhas
     (|Δlon| e |Δlat| ≤ 1,5 célula). O ano conta se isso vale em pelo menos 80 % dos dias. O ano terminal é o último
     ano que conta. Anos abaixo do limiar no meio da série NÃO são recortados (janela sem recorte de ponta).
-    Só Tmax: as entradas de chuva (pr.npz) não foram baixadas; o ano terminal vale para todos os indicadores da grade.
+    Grava também o raio do critério (distância do centro ao canto da vizinhança) e a mediana, no ano terminal, da
+    distância da estação de entrada mais próxima com valor no dia.
     """
-    global FIM_GRADE
     j = ler_json("data/processed/clima_br-dwgd_1961-2025_mensal.json")
     if str(j.get("codigo_ibge")) != str(codigo_ibge):
         raise SystemExit(f"o produto mensal do BR-DWGD é do município {j.get('codigo_ibge')}, não de {codigo_ibge}: "
                          f"rode scripts/download/clima_br_dwgd.py --codigo-ibge {codigo_ibge}")
-    lon, lat = (float(x) for x in j["pixels"]["Tmax"]["pixel_urbano_centro"])
-    rel = "data/raw/br_dwgd/observed_data/Tmax.npz"
+    lon, lat = (float(x) for x in j["pixels"][var]["pixel_urbano_centro"])
+    rel = f"data/raw/br_dwgd/observed_data/{var}.npz"
     p = RAIZ / rel
     if not p.exists():
-        raise SystemExit(f"entrada ausente: {rel} (scripts/download/clima_br_dwgd_estacoes_entrada.py)")
+        raise SystemExit(f"entrada ausente: {rel} (scripts/download/clima_br_dwgd_entradas_observadas.py --variavel {var}"
+                         " ou, para Tmax, clima_br_dwgd_estacoes_entrada.py)")
     LIDOS[rel] = sha256(p)
     with np.load(p, allow_pickle=False) as f:
-        dados, ll = f["data"], f["lat_lon_alt"]
-    dias = pd.date_range("1961-01-01", periods=dados.shape[0], freq="D")
+        ll = f["lat_lon_alt"]
+        la, lo = ll[:, 0].astype(float), ll[:, 1].astype(float)
+        tol = 1.5 * RES_GRADE + 1e-6
+        idx = np.where((np.abs(lo - lon) <= tol) & (np.abs(la - lat) <= tol))[0]
+        dados = f["data"]
+        n_dias = dados.shape[0]
+        dados = dados[:, idx]  # só a vizinhança (pr.npz tem 14 mil estações)
+    dias = pd.date_range("1961-01-01", periods=n_dias, freq="D")
     if dias[-1] != pd.Timestamp("2025-12-31"):
-        raise SystemExit(f"Tmax.npz com {dados.shape[0]} dias: esperado 1961-01-01 a 2025-12-31")
-    la, lo = ll[:, 0].astype(float), ll[:, 1].astype(float)
-    tol = 1.5 * RES_GRADE + 1e-6
-    vizinha = (np.abs(lo - lon) <= tol) & (np.abs(la - lat) <= tol)
+        raise SystemExit(f"{var}.npz com {n_dias} dias: esperado 1961-01-01 a 2025-12-31")
+    geod = Geod(ellps="WGS84")
+    _, _, dist = geod.inv(np.full(len(idx), lon), np.full(len(idx), lat), lo[idx], la[idx])
+    dist_km = dist / 1000
     valido = np.isfinite(dados)
-    alimentado = (valido & vizinha[None, :]).any(axis=1)
-    fr = pd.Series(alimentado, index=dias).groupby(dias.year).mean()
+    fr = pd.Series(valido.any(axis=1), index=dias).groupby(dias.year).mean()
     contam = fr.index[fr >= LIMIAR_ALIMENTACAO]
-    # Recorte que nunca teve estação de entrada a até uma célula: sem ano terminal; os indicadores da grade ficam
-    # 'ausente' na ficha (a série existe, mas é interpolação distante em todos os anos).
-    FIM_GRADE = int(contam.max()) if len(contam) else None
-    dentro = (np.abs(lo - lon) <= RES_GRADE / 2 + 1e-6) & (np.abs(la - lat) <= RES_GRADE / 2 + 1e-6)
-    APURACAO.update({
-        "recorte": "pixel urbano do BR-DWGD", "centro_lonlat": [round(lon, 4), round(lat, 4)],
-        "entrada": rel, "criterio": "estação com Tmax válida na célula ou nas oito vizinhas, em ≥ 80 % dos dias do ano",
-        "estacoes_de_entrada_dentro_da_celula": int(dentro.sum()), "estacoes_de_entrada_na_vizinhanca": int(vizinha.sum()),
-        "ultimo_ano_valido": FIM_GRADE,
+    # Recorte que nunca teve estação de entrada a até uma célula: sem ano terminal; os indicadores ficam 'inexistente'
+    # na ficha (a série existe, mas é interpolação distante em todos os anos).
+    fim = int(contam.max()) if len(contam) else None
+    raio = max(geod.inv(lon, lat, lon + sx * 1.5 * RES_GRADE, lat + sy * 1.5 * RES_GRADE)[2]
+               for sx in (-1, 1) for sy in (-1, 1)) / 1000
+    d_dia = pd.Series(np.where(valido, dist_km[None, :], np.inf).min(axis=1), index=dias)
+    d_fim = float(d_dia[(d_dia.index.year == fim) & np.isfinite(d_dia)].median()) if fim else None
+    dentro = (np.abs(lo[idx] - lon) <= RES_GRADE / 2 + 1e-6) & (np.abs(la[idx] - lat) <= RES_GRADE / 2 + 1e-6)
+    FIM[var] = fim
+    APURACAO[var] = {
+        "recorte": "pixel urbano do BR-DWGD", "centro_lonlat": [round(lon, 4), round(lat, 4)], "entrada": rel,
+        "criterio": f"estação com {var} válido na célula ou nas oito vizinhas, em ≥ 80 % dos dias do ano",
+        "raio_criterio_km": raio, "distancia_estacao_entrada_km_mediana_no_ano_terminal": d_fim,
+        "estacoes_de_entrada_dentro_da_celula": int(dentro.sum()), "estacoes_de_entrada_na_vizinhanca": int(len(idx)),
+        "distancias_km_das_estacoes_da_vizinhanca": sorted(float(x) for x in dist_km),
+        "ultimo_ano_valido": fim,
         "anos_abaixo_do_limiar": [int(a) for a in fr.index[fr < LIMIAR_ALIMENTACAO]],
         "fracao_de_dias_alimentados_por_ano": {str(int(a)): float(v) for a, v in fr.items()},
-        "ressalva": "só Tmax: as entradas de chuva (pr.npz) não foram baixadas; o mesmo ano terminal vale para chuva e SPI",
-    })
-    log.info("ano terminal da grade (pixel urbano %.2f, %.2f): %s", lon, lat, FIM_GRADE)
-    return FIM_GRADE
+    }
+    log.info("ano terminal da grade, %s (pixel urbano %.2f, %.2f): %s", var, lon, lat, fim)
+    return fim
 
 
 # ---------------------------------------------------------------- valores
@@ -262,10 +292,11 @@ def censo(col: str, ano: int = 2022) -> float:
     return float(d.loc[d.ano == ano, col].iloc[0])
 
 
-def clima_tend(base: str, ini: int, serie: str, arq: str = ANUAL) -> dict:
+def clima_tend(base: str, ini: int, serie: str, var: str, arq: str = ANUAL) -> dict:
     a = ler(arq).set_index("ano")
-    y = a.loc[ini:FIM_GRADE, f"{base}_pixel_urbano"]
-    v, inc = tend(y, 10, confere_consolidado(serie, "pixel_urbano", ini))
+    fim = FIM[var]
+    y = a.loc[ini:fim, f"{base}_pixel_urbano"]
+    v, inc = tend(y, 10, confere_consolidado(serie, "pixel_urbano", ini, fim))
     return {"valor": v, "incerteza": inc}
 
 
@@ -274,9 +305,9 @@ def spi12_severa() -> dict:
     s = s[(s.fonte == "br-dwgd") & (s.escala_meses == 12)].set_index("mes")["spi"]
     ano = s.index.year
     ok = s.notna().groupby(ano).sum()
-    ok = ok[(ok == 12) & (ok.index <= FIM_GRADE)].index
+    ok = ok[(ok == 12) & (ok.index <= FIM["pr"])].index
     y = (s <= -1.5).groupby(ano).sum().loc[ok].astype(float)
-    v, inc = tend(y, 10, confere_consolidado("SPI-12: meses em seca severa ou pior", "media_municipal", 1962))
+    v, inc = tend(y, 10, confere_consolidado("SPI-12: meses em seca severa ou pior", "media_municipal", 1962, FIM["pr"]))
     return {"valor": v, "incerteza": inc}
 
 
@@ -359,8 +390,9 @@ def cap_estacao_met() -> dict:
     sem = x[x.dias_tmax_valida == 0].mes.tolist()
     registra = int(x.iloc[-1].dias_tmax_valida) > 0
     return {"valor": "sim" if registra else "nao",
-            "observacao": f"INMET A809; últimos 24 meses publicados ({x.mes.iloc[0]} a {x.mes.iloc[-1]}): {len(sem)} meses sem nenhum dia "
-                          f"com máxima válida ({sem[0]} a {sem[-1]}); último mês publicado com {int(x.iloc[-1].dias_tmax_valida)} dias válidos"}
+            "observacao": f"INMET A809; meses civis sem nenhum dia válido nos últimos 24 publicados: {len(sem)} "
+                          f"(meses {sem[0]} a {sem[-1]}; janela {x.mes.iloc[0]} a {x.mes.iloc[-1]}; dia válido = 20 h ou mais de máxima); "
+                          f"último mês publicado com {int(x.iloc[-1].dias_tmax_valida)} dias válidos"}
 
 
 def cap_saude() -> dict:
@@ -396,7 +428,7 @@ def cap_plano_diretor() -> dict:
 
 
 def nao_coletado(motivo: str) -> dict:
-    return {"valor": "", "estado": "nao_coletado", "motivo_do_estado": motivo}
+    return {"valor": "", "situacao": "nao_coletado", "motivo_da_situacao": motivo}
 
 
 VALORES = {
@@ -419,21 +451,24 @@ VALORES = {
                                   "observacao": f"{len(f)} unidades delimitadas, {int(f.populacao.notna().sum())} com dado; "
                                                 f"{num(float(f.populacao.sum()))} moradores"})(
         ler("data/processed/favelas_comunidades_urbanas/fcu_ibge_2022_unidade.csv")),
-    "CLI-01": lambda: (lambda a: {"valor": float(a.loc[1961:FIM_GRADE, "pr_total_mm_pixel_urbano"].mean()),
-                                  "observacao": f"1961–{FIM_GRADE}, n = {int(a.loc[1961:FIM_GRADE, 'pr_total_mm_pixel_urbano'].notna().sum())} anos"})(
+    "CLI-01": lambda: (lambda a: {"valor": float(a.loc[1961:FIM["pr"], "pr_total_mm_pixel_urbano"].mean()),
+                                  "observacao": f"1961–{FIM['pr']}, n = {int(a.loc[1961:FIM['pr'], 'pr_total_mm_pixel_urbano'].notna().sum())} anos"})(
         ler(ANUAL).set_index("ano")),
     "CLI-02": lambda: (lambda n: {"valor": float(n[(n.periodo == "1991-2020") & (n.variavel == "precipitacao_mm") & (n.mes == "ano")].valor.iloc[0]),
                                   "observacao": "estação 83927 (OMM), valor anual da tabela"})(
         ler("data/processed/clima_inmet-normais_1961-2020_mensal.csv")),
-    "CLI-03": lambda: {"valor": float(ler(EXT).set_index("ano").loc[1991:2020, "dias_tmax_ge35_pixel_urbano"].mean())},
-    "CLI-04": lambda: clima_tend("tmax_media", 1961, "Tmax média anual"),
-    "CLI-05": lambda: clima_tend("tmax_media", 1991, "Tmax média anual"),
-    "CLI-06": lambda: clima_tend("tmin_media", 1961, "Tmin média anual"),
-    "CLI-07": lambda: clima_tend("tmin_media", 1991, "Tmin média anual"),
-    "CLI-08": lambda: clima_tend("pr_total_mm", 1961, "chuva anual"),
-    "CLI-09": lambda: clima_tend("pr_total_mm", 1991, "chuva anual"),
-    "CLI-10": lambda: clima_tend("dias_tmax_ge32", 1991, "dias com Tmax ≥ 32 °C", EXT),
-    "CLI-11": lambda: clima_tend("dias_tmax_ge35", 1991, "dias com Tmax ≥ 35 °C", EXT),
+    "CLI-03": lambda: (lambda e: {"valor": float(e.loc[1961:FIM["Tmax"]].mean()),
+                                  "observacao": f"1961–{FIM['Tmax']}, n = {int(e.loc[1961:FIM['Tmax']].notna().sum())} anos; "
+                                                f"no período normal 1991–2020: {num(float(e.loc[1991:2020].mean()))}"})(
+        ler(EXT).set_index("ano")["dias_tmax_ge35_pixel_urbano"]),
+    "CLI-04": lambda: clima_tend("tmax_media", 1961, "Tmax média anual", "Tmax"),
+    "CLI-05": lambda: clima_tend("tmax_media", 1991, "Tmax média anual", "Tmax"),
+    "CLI-06": lambda: clima_tend("tmin_media", 1961, "Tmin média anual", "Tmin"),
+    "CLI-07": lambda: clima_tend("tmin_media", 1991, "Tmin média anual", "Tmin"),
+    "CLI-08": lambda: clima_tend("pr_total_mm", 1961, "chuva anual", "pr"),
+    "CLI-09": lambda: clima_tend("pr_total_mm", 1991, "chuva anual", "pr"),
+    "CLI-10": lambda: clima_tend("dias_tmax_ge32", 1991, "dias com Tmax ≥ 32 °C", "Tmax", EXT),
+    "CLI-11": lambda: clima_tend("dias_tmax_ge35", 1991, "dias com Tmax ≥ 35 °C", "Tmax", EXT),
     "CLI-12": spi12_severa,
     "RIO-01": regua_max,
     "RIO-02": lambda: regua("maxima_cm", "máxima anual da régua"),
@@ -507,8 +542,7 @@ ANO = {
     **{k: (lambda: _ano_max(MB)) for k in ("TER-02", "TER-03", "TER-04", "TER-05", "TER-06")},
     **{k: (lambda: _ano_max(POPSIT)) for k in ("POP-01", "POP-02", "POP-03", "POP-05")},
     "POP-04": lambda: _ano_max("data/processed/demografia-indicadores_ibge-sidra_1970-2022_municipal.csv", "periodo"),
-    **{k: (lambda: FIM_GRADE) for k in ("CLI-01", "CLI-04", "CLI-05", "CLI-06", "CLI-07", "CLI-08", "CLI-09", "CLI-10",
-                                        "CLI-11", "CLI-12")},
+    **{k: (lambda k=k: FIM[VAR_GRADE[k]]) for k in VAR_GRADE},
     "RIO-01": lambda: _ano_max(REGUA),
     "RIO-02": lambda: int(regua_janela(ler(REGUA).set_index("ano"))["janela_longa"][1]),
     "RIO-03": lambda: int(regua_janela(ler(REGUA).set_index("ano"))["janela_longa"][1]),
@@ -591,9 +625,12 @@ def validar_dicionario() -> pd.DataFrame:
     fixo = d.criterio_do_ano_terminal == "periodo_fixo"
     if not d.ultimo_ano_valido[fixo].str.fullmatch(r"\d{4}").all() or not (d.ultimo_ano_valido[~fixo] == "apurado").all():
         erros.append("ultimo_ano_valido: ano de 4 dígitos só em periodo_fixo; 'apurado' nos demais")
-    if not d.situacao.isin({"ativo", "aposentado"}).all():
-        erros.append("situacao fora de ativo/aposentado")
-    if (d.situacao == "ativo").sum() > TETO:
+    cap = d.dimensao == "capacidade"
+    if not d.instancia[cap].isin(INSTANCIAS).all() or (d.instancia[~cap] != "").any():
+        erros.append("instancia: municipal | estadual | federal | binacional | nao_coletado, só na capacidade")
+    if not d.vigencia.isin({"ativo", "aposentado"}).all():
+        erros.append("vigencia fora de ativo/aposentado")
+    if (d.vigencia == "ativo").sum() > TETO:
         erros.append(f"mais de {TETO} indicadores ativos")
     if erros:
         raise SystemExit("; ".join(erros))
@@ -610,20 +647,23 @@ def main() -> None:
     corte = date.fromisoformat(a.corte)
     dic = validar_dicionario()
     cat, reg = catalogo(), registro_ativos()
-    apurar_fim_grade(a.codigo_ibge)
+    for var in sorted(set(VAR_GRADE.values())):
+        apurar_fim_grade(a.codigo_ibge, var)
 
     linhas = []
     for _, ind in dic.iterrows():
         if ind.id not in VALORES:
             raise SystemExit(f"indicador sem rotina de valor: {ind.id}")
-        if ind.situacao == "aposentado":
-            linhas.append({"id": ind.id, "valor": "", "estado": "nao_se_aplica", "motivo_do_estado": "indicador aposentado no dicionário"})
-            continue
+        if ind.vigencia == "aposentado":
+            # o domínio de situação (lote 121) não tem valor para indicador aposentado: regra a decidir antes do 1º caso
+            raise SystemExit(f"{ind.id} aposentado: falta a regra de situação para indicador aposentado")
         crit = ind.criterio_do_ano_terminal
-        if crit == "estacao_de_entrada" and FIM_GRADE is None:
-            linhas.append({"id": ind.id, "valor": "", "estado": "ausente", "ativo": PROC[ind.id][1] or "sem_codigo",
-                           "motivo_do_estado": "o recorte da grade nunca teve estação de entrada na célula ou nas oito vizinhas "
-                                               "em 80 % dos dias de um ano: não há ano terminal válido"})
+        var = VAR_GRADE.get(ind.id)
+        if crit == "estacao_de_entrada" and FIM[var] is None:
+            linhas.append({"id": ind.id, "valor": "", "situacao": "inexistente", "ativo": PROC[ind.id][1] or "sem_codigo",
+                           "motivo_da_situacao": f"o recorte da grade nunca teve estação de entrada de {var} na célula ou nas oito "
+                                                 "vizinhas em 80 % dos dias de um ano: não há ano terminal válido",
+                           "raio_criterio_km": num(APURACAO[var]["raio_criterio_km"])})
             continue
         r = VALORES[ind.id]()
         if crit == "periodo_fixo":
@@ -648,8 +688,8 @@ def main() -> None:
         linhas.append({
             "id": ind.id,
             "valor": v if isinstance(v, str) else num(v),
-            "estado": r.get("estado", "medido"),
-            "motivo_do_estado": r.get("motivo_do_estado", ""),
+            "situacao": r.get("situacao", "medido"),
+            "motivo_da_situacao": r.get("motivo_da_situacao", ""),
             "fonte": ind.fonte_padrao,
             "acesso": acesso,
             "licenca": c.get("licenca", ""),
@@ -659,16 +699,20 @@ def main() -> None:
             "figura": fig,
             "observacao": r.get("observacao", ""),
             "ultimo_ano_valido": str(ano_t),
+            "raio_criterio_km": num(APURACAO[var]["raio_criterio_km"]) if var else "",
+            "distancia_estacao_entrada_km": num(APURACAO[var]["distancia_estacao_entrada_km_mediana_no_ano_terminal"]) if var else "",
         })
     f = pd.DataFrame(linhas, columns=CAMPOS_FICHA).fillna("")
     # travas da ficha
     if len(f) != len(dic) or list(f.id) != list(dic.id):
         raise SystemExit("a ficha precisa ter uma linha por indicador do dicionário, na mesma ordem")
-    if not f.estado.isin(ESTADOS).all():
-        raise SystemExit("estado inválido")
-    if ((f.estado != "medido") & (f.motivo_do_estado == "")).any():
-        raise SystemExit("estado diferente de medido sem motivo")
-    capm = f.id.isin(dic.id[dic.dimensao == "capacidade"]) & (f.estado == "medido")
+    if not f.situacao.isin(set(SITUACOES)).all():
+        raise SystemExit("situacao fora do domínio")
+    if ((f.situacao != "medido") & (f.motivo_da_situacao == "")).any():
+        raise SystemExit("situacao diferente de medido sem motivo")
+    if ((f.situacao != "medido") & (f.valor != "")).any():
+        raise SystemExit("valor preenchido com situacao diferente de medido (nada de sentinela)")
+    capm = f.id.isin(dic.id[dic.dimensao == "capacidade"]) & (f.situacao == "medido")
     if not f.valor[capm].isin({"sim", "nao"}).all():
         raise SystemExit("indicador de capacidade medido precisa valer sim ou nao")
 
@@ -677,7 +721,7 @@ def main() -> None:
     saida = PASTA / f"{nome}.csv"
     f.to_csv(saida, sep=";", index=False, encoding="utf-8-sig", lineterminator="\n")
     agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    est = f.estado.value_counts().to_dict()
+    est = f.situacao.value_counts().to_dict()
     meta = {
         "produto": saida.name, "codigo_ibge": a.codigo_ibge, "edicao": a.edicao, "data_corte": a.corte,
         "data_processamento_utc": agora, "script": "scripts/processamento/ficha_municipio.py",
@@ -685,8 +729,8 @@ def main() -> None:
                                   "recalculados sem arredondar e conferidos contra o produto registrado nas casas dele",
         "formato": "separador ;, UTF-8 com BOM, vírgula decimal; números sem arredondar (repr do float); vazio = não se aplica ao campo",
         "campos": {
-            "valor": "valor do indicador na unidade de medida do dicionário; capacidade: sim/nao",
-            "estado": "medido | ausente | nao_se_aplica | nao_coletado", "motivo_do_estado": "obrigatório quando estado não é medido",
+            "valor": "valor do indicador na unidade de medida do dicionário; capacidade: sim/nao; vazio quando situacao != medido",
+            "situacao": SITUACOES, "motivo_da_situacao": "obrigatório quando situacao não é medido",
             "fonte": "fonte padrão do dicionário", "acesso": "data de acesso registrada no catálogo de fontes",
             "licenca": "licença registrada no catálogo de fontes",
             "incerteza": "IC 95 % e p onde o método os produz, sem arredondar; vazio onde o método não produz incerteza",
@@ -694,9 +738,12 @@ def main() -> None:
             "conferido": "autorização e selo de conferência do ativo no registro; sem_registro quando não há código",
             "figura": "figura do livro que desenha o indicador, quando houver", "observacao": "ano de referência, contagens de apoio, ressalvas",
             "ultimo_ano_valido": "ano terminal da janela do indicador neste município, apurado do dado pelo critério do dicionário (lote 120)",
+            "raio_criterio_km": "grade: distância do centro do recorte ao canto da vizinhança de 3 × 3 células, o raio máximo que o critério admite",
+            "distancia_estacao_entrada_km": "grade: mediana, nos dias do ano terminal, da distância da estação de entrada mais próxima com valor",
         },
-        "regras": {"capacidade": "estado sempre medido e valor sim/nao, exceto onde o projeto não coletou (nao_coletado, com motivo)",
-                   "linhas": "nenhuma linha é apagada; indicador aposentado fica com estado nao_se_aplica"},
+        "regras": {"capacidade": "valor sim/nao quando medido; instrumento verificado como inexistente vai como situacao inexistente; "
+                                 "não levantado vai como nao_coletado (lote 121)",
+                   "linhas": "nenhuma linha é apagada"},
         "apuracao_ano_terminal_grade": APURACAO,
         "distribuicao_estados": est, "linhas": len(f),
         "entradas": [{"arquivo": k, "sha256": v} for k, v in sorted(LIDOS.items())],
@@ -707,7 +754,10 @@ def main() -> None:
         "produto": DIC.name, "escopo": "programa inteiro (todos os municípios); escrito à mão, não gerado",
         "data_processamento_utc": agora, "validado_por": "scripts/processamento/ficha_municipio.py",
         "regras": {"id": "DIM-00, estável e nunca reusado; acréscimo só por append",
-                   "situacao": "ativo | aposentado (indicador que sai é marcado, não apagado)",
+                   "vigencia": "ativo | aposentado (indicador que sai é marcado, não apagado; até o lote 120 a coluna se chamava situacao)",
+                   "situacao_na_ficha": SITUACOES,
+                   "instancia": "só na capacidade: municipal | estadual | federal | binacional, onde verificável em documento; "
+                                "nao_coletado onde não for; vazio nas demais dimensões",
                    "teto": f"{TETO} indicadores ativos", "tipo": "nucleo (calculável em qualquer município da região) | condicional (depende de instrumento que pode não existir)",
                    "janela": "série completa disponível, sem recorte de ponta, até o último ano em que a fonte alimentou o recorte "
                              "(lote 120); início fixo pelo programa onde declarado (clima 1961 e 1991; normal 1991–2020; censo 2022 "
@@ -716,7 +766,10 @@ def main() -> None:
                                         "do período fixo",
                    "criterio_do_ano_terminal": CRITERIOS,
                    "unidades": "unidade_fenomeno, unidade_dado e unidade_decisao preenchidas só onde o livro declara; a_definir nas demais",
-                   "capacidade": "indicadores sobre o instrumento; valor sim/nao; estado sempre medido; a ausência do instrumento é o valor"},
+                   "capacidade": "indicadores sobre o instrumento; valor sim/nao quando medido; instrumento verificado como inexistente "
+                                 "vai como situacao inexistente; não levantado, nao_coletado",
+                   "normais_e_estatisticas_proprias": "normal publicada por terceiro com período declarado pela fonte: periodo_fixo; "
+                                                      "estatística calculada pelo projeto: janela derivada (lote 121)"},
         "formato": "separador ;, UTF-8 com BOM, cabeçalho em snake_case",
         "indicadores": int(len(dic)), "por_tipo": dic.tipo.value_counts().to_dict(), "por_dimensao": dic.dimensao.value_counts().to_dict(),
         "sha256": sha256(DIC),

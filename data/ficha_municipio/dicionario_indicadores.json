@@ -1,11 +1,18 @@
 {
  "produto": "dicionario_indicadores.csv",
  "escopo": "programa inteiro (todos os municípios); escrito à mão, não gerado",
- "data_processamento_utc": "2026-11-28T22:37:54+00:00",
+ "data_processamento_utc": "2026-11-28T22:55:04+00:00",
  "validado_por": "scripts/processamento/ficha_municipio.py",
  "regras": {
   "id": "DIM-00, estável e nunca reusado; acréscimo só por append",
-  "situacao": "ativo | aposentado (indicador que sai é marcado, não apagado)",
+  "vigencia": "ativo | aposentado (indicador que sai é marcado, não apagado; até o lote 120 a coluna se chamava situacao)",
+  "situacao_na_ficha": {
+   "medido": "há valor apurado",
+   "nao_coletado": "não foi levantado por este projeto ainda",
+   "inexistente": "o instrumento ou o dado não existe",
+   "nao_divulgado": "existe, a fonte o tem e não o publica (sigilo estatístico)"
+  },
+  "instancia": "só na capacidade: municipal | estadual | federal | binacional, onde verificável em documento; nao_coletado onde não for; vazio nas demais dimensões",
   "teto": "60 indicadores ativos",
   "tipo": "nucleo (calculável em qualquer município da região) | condicional (depende de instrumento que pode não existir)",
   "janela": "série completa disponível, sem recorte de ponta, até o último ano em que a fonte alimentou o recorte (lote 120); início fixo pelo programa onde declarado (clima 1961 e 1991; normal 1991–2020; censo 2022 com 2010; saúde desde 2010; desastres na série inteira)",
@@ -19,7 +26,8 @@
    "data_de_corte": "situação na data de corte da edição"
   },
   "unidades": "unidade_fenomeno, unidade_dado e unidade_decisao preenchidas só onde o livro declara; a_definir nas demais",
-  "capacidade": "indicadores sobre o instrumento; valor sim/nao; estado sempre medido; a ausência do instrumento é o valor"
+  "capacidade": "indicadores sobre o instrumento; valor sim/nao quando medido; instrumento verificado como inexistente vai como situacao inexistente; não levantado, nao_coletado",
+  "normais_e_estatisticas_proprias": "normal publicada por terceiro com período declarado pela fonte: periodo_fixo; estatística calculada pelo projeto: janela derivada (lote 121)"
  },
  "formato": "separador ;, UTF-8 com BOM, cabeçalho em snake_case",
  "indicadores": 58,
@@ -39,5 +47,5 @@
   "inundacao": 3,
   "riscos": 3
  },
- "sha256": "4d21dbef23b01e6bed79e73e84a5b480b736214fc60ad7cba65a1e3d935c81b3"
+ "sha256": "eb1a2ef09ee370ff13adc042bfb44ca0b03c253f8ce6357fc6eaf9375047cccb"
 }
