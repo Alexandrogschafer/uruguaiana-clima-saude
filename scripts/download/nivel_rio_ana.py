@@ -169,6 +169,16 @@ def consultar_leituras(codigo_estacao: str, inicio, fim, timeout: int = 30) -> p
 
 def gravar_bruto(df: pd.DataFrame, caminho: Path, **campos) -> None:
     """Grava o CSV e o .json irmão (fonte, endereço consultado, data, tamanho, sha256)."""
+    # lote 110: fonte bruta congelada (via integridade_e_procedencia de scripts/utils/conferencia.py) não é
+    # sobrescrita, nem com --forcar; download novo vai para outro nome (o período entra no nome do arquivo).
+    meta_json = caminho.with_suffix(".json")
+    if meta_json.exists():
+        try:
+            if json.loads(meta_json.read_text(encoding="utf-8")).get("congelado") is True:
+                raise RuntimeError(f"{caminho.name} está congelado (fonte bruta); nada foi gravado. "
+                                   "Baixe para outro período/nome e compare com conferencia.comparar_downloads.")
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"{meta_json}: .json ilegível; conferir à mão antes de regravar") from e
     caminho.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(caminho, index=False, encoding="utf-8")
     metadados = {

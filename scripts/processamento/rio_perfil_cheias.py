@@ -48,6 +48,14 @@ COTAS = (650, 750, 850)
 JANELA_PICO_DIAS = 45   # o pico é procurado a ±45 dias do dia 15 do mês dado
 RECUO_MAX_DIAS = 5
 PROC = RAIZ / "data" / "processed"
+# lote 109: regra única de pico do livro = maior leitura das 7h/17h; o valor do dia (média) fica ao lado, é o do SGB
+PICO_REFERENCIA_LIVRO = {
+    "coluna": "pico_maior_leitura_cm",
+    "regra": "maior leitura das 7h/17h da série histórica (telemetria de 15 min só depois do fim da série) — a mesma de rio_tendencia-regua_1942-2025_anual.json, regras.maxima_anual",
+    "decisao": "responsável, lote 109 (2026-11-28): regra única de pico do livro, inclusive 1983 (1.358 cm)",
+    "pico_valor_dia_cm": "mantido: média diária do dia do pico, o valor que o SGB e os estudos hidráulicos usam (ex.: 1.356 cm em 1983); o livro o cita como tal",
+    "data_e_episodio": "a data do pico e os episódios continuam definidos pelo maior valor do dia; nas cinco cheias deste produto a maior leitura da janela de ±45 dias cai no mesmo dia (conferido no lote 109), então pico_maior_leitura_cm é a máxima da janela pela regra do livro"
+}
 
 
 def episodio(v: pd.Series, pico: pd.Timestamp, recuo: int) -> tuple[pd.Timestamp, pd.Timestamp]:
@@ -133,6 +141,7 @@ def main() -> None:
         "episodio": f"contínuo = dias seguidos acima de 650 cm com o pico; com recuos = atravessa até {RECUO_MAX_DIAS} dias abaixo de 650 cm",
         "cotas_cm": {"atencao": 650, "alerta": 750, "inundacao": 850},
         "pico": f"maior valor do dia a ±{JANELA_PICO_DIAS} dias do dia 15 do mês dado",
+        "pico_referencia_livro": PICO_REFERENCIA_LIVRO,
         "arquivo_diario": saida_d.name,
         "data_processamento": datetime.now(timezone.utc).isoformat(), "rodada": "A43",
         "script": "scripts/processamento/rio_perfil_cheias.py",
