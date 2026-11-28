@@ -1,14 +1,23 @@
 {
  "produto": "dicionario_indicadores.csv",
  "escopo": "programa inteiro (todos os municípios); escrito à mão, não gerado",
- "data_processamento_utc": "2026-11-28T21:13:40+00:00",
+ "data_processamento_utc": "2026-11-28T22:37:54+00:00",
  "validado_por": "scripts/processamento/ficha_municipio.py",
  "regras": {
   "id": "DIM-00, estável e nunca reusado; acréscimo só por append",
   "situacao": "ativo | aposentado (indicador que sai é marcado, não apagado)",
   "teto": "60 indicadores ativos",
   "tipo": "nucleo (calculável em qualquer município da região) | condicional (depende de instrumento que pode não existir)",
-  "janela": "fixa pelo programa: censo 2022 com 2010 para variação; clima 1961–2024 e 1991–2024; normal 1991–2020; saúde de 2010 ao corte; desastres na série inteira; régua pela regra de anos completos (1942–2025)",
+  "janela": "série completa disponível, sem recorte de ponta, até o último ano em que a fonte alimentou o recorte (lote 120); início fixo pelo programa onde declarado (clima 1961 e 1991; normal 1991–2020; censo 2022 com 2010; saúde desde 2010; desastres na série inteira)",
+  "ultimo_ano_valido": "'apurado' (o ano sai do dado, por município, na coluna ultimo_ano_valido da ficha) ou o ano do período fixo",
+  "criterio_do_ano_terminal": {
+   "estacao_de_entrada": "último ano com estação de entrada alimentando o recorte (grade climática), apurado do dado",
+   "colecao_publicada": "último ano da coleção (MapBiomas)",
+   "serie_publicada": "fim da série publicada pela fonte até o corte",
+   "ano_fechado": "último ano consolidado pela fonte (DATASUS, IBGE, ANEEL, MDS) ou último ano completo da régua",
+   "periodo_fixo": "período fixo por definição (normal climatológica); o ano terminal é o do período",
+   "data_de_corte": "situação na data de corte da edição"
+  },
   "unidades": "unidade_fenomeno, unidade_dado e unidade_decisao preenchidas só onde o livro declara; a_definir nas demais",
   "capacidade": "indicadores sobre o instrumento; valor sim/nao; estado sempre medido; a ausência do instrumento é o valor"
  },
@@ -30,5 +39,5 @@
   "inundacao": 3,
   "riscos": 3
  },
- "sha256": "21afcc078d2ad0fe8551caa20e9fb43e633de8239e7df0deec2511c86d513ee1"
+ "sha256": "4d21dbef23b01e6bed79e73e84a5b480b736214fc60ad7cba65a1e3d935c81b3"
 }
