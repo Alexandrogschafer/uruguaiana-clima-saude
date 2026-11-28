@@ -1,0 +1,171 @@
+{
+ "produto": "ficha_4322400_2026-1.csv",
+ "codigo_ibge": "4322400",
+ "edicao": "2026.1",
+ "data_corte": "2026-11-28",
+ "data_processamento_utc": "2026-11-28T21:13:40+00:00",
+ "script": "scripts/processamento/ficha_municipio.py",
+ "transformacao_aplicada": "um registro por indicador do dicionário; valores lidos dos produtos do projeto e, nas tendências, recalculados sem arredondar e conferidos contra o produto registrado nas casas dele",
+ "formato": "separador ;, UTF-8 com BOM, vírgula decimal; números sem arredondar (repr do float); vazio = não se aplica ao campo",
+ "campos": {
+  "valor": "valor do indicador na unidade de medida do dicionário; capacidade: sim/nao",
+  "estado": "medido | ausente | nao_se_aplica | nao_coletado",
+  "motivo_do_estado": "obrigatório quando estado não é medido",
+  "fonte": "fonte padrão do dicionário",
+  "acesso": "data de acesso registrada no catálogo de fontes",
+  "licenca": "licença registrada no catálogo de fontes",
+  "incerteza": "IC 95 % e p onde o método os produz, sem arredondar; vazio onde o método não produz incerteza",
+  "ativo": "código no registro de ativos (config/paineis_ativos.csv); sem_codigo quando o insumo não tem registro",
+  "conferido": "autorização e selo de conferência do ativo no registro; sem_registro quando não há código",
+  "figura": "figura do livro que desenha o indicador, quando houver",
+  "observacao": "ano de referência, contagens de apoio, ressalvas"
+ },
+ "regras": {
+  "capacidade": "estado sempre medido e valor sim/nao, exceto onde o projeto não coletou (nao_coletado, com motivo)",
+  "linhas": "nenhuma linha é apagada; indicador aposentado fica com estado nao_se_aplica"
+ },
+ "distribuicao_estados": {
+  "medido": 56,
+  "nao_coletado": 2
+ },
+ "linhas": 58,
+ "entradas": [
+  {
+   "arquivo": "config/paineis_ativos.csv",
+   "sha256": "966ca9af0667759fd09e45971ab864964cec565bdf9debd443dbd17f0624985c"
+  },
+  {
+   "arquivo": "data/catalogo_fontes.csv",
+   "sha256": "45b94d4851aae7158d718f180ab610a8477254b09d9ce833bdd24366d5c0d84b"
+  },
+  {
+   "arquivo": "data/ficha_municipio/dicionario_indicadores.csv",
+   "sha256": "21afcc078d2ad0fe8551caa20e9fb43e633de8239e7df0deec2511c86d513ee1"
+  },
+  {
+   "arquivo": "data/geoportal/cobertura-movel-anatel.geojson",
+   "sha256": "46042ed0372b81d0ed014114f1a981fd5b6e905e9859ec4e6464bd60f7a7ec36"
+  },
+  {
+   "arquivo": "data/geoportal/unidades-saude-esf-ubs.geojson",
+   "sha256": "ee371d1c1974f5130e1e3dd3bcd4c25fe96a0435162c36464d519f5447af2fb3"
+  },
+  {
+   "arquivo": "data/paineis/risco-geologico_cprm_2021_classe.json.json",
+   "sha256": "f9f32e9d8c51117d24028988596c769a6390e7c2356e89c9ae0047367dd6298e"
+  },
+  {
+   "arquivo": "data/processed/arboviroses_sinan-datasus_2010-2025_anual.csv",
+   "sha256": "9fc92f6ba91094c1c6bded1530464351540a204181472515f70660a45e3c4f22"
+  },
+  {
+   "arquivo": "data/processed/cadunico-familias_mds-ri_2012-2026_anual.csv",
+   "sha256": "ba9b026d628aa0d99393fc89c55b98f4c0dddb7e9fa3624368f04e6cb55362aa"
+  },
+  {
+   "arquivo": "data/processed/clima_br-dwgd-extremos_1961-2025_anual.csv",
+   "sha256": "13f9a70854af7e6999b1e450e70afbd6ce490b05f0770d6f4e37bf5753fe52c7"
+  },
+  {
+   "arquivo": "data/processed/clima_br-dwgd_1961-2025_anual.csv",
+   "sha256": "b97291a8b14ad7bf6bf4f8697cf997bf9af8a09cc2c9a4db5a322b8d5f5ca892"
+  },
+  {
+   "arquivo": "data/processed/clima_inmet-estacoes-cobertura_2024-2026_mensal.csv",
+   "sha256": "04d1224d3729419bb843dc889833622be12f142d55e3162db8d0c029201e9b3e"
+  },
+  {
+   "arquivo": "data/processed/clima_inmet-estacoes-cobertura_2024-2026_mensal.json",
+   "sha256": "154d8d40a9f375bae58355e94b5cfa812bddfcfa2b10ef88634940db2e6f4197"
+  },
+  {
+   "arquivo": "data/processed/clima_inmet-normais_1961-2020_mensal.csv",
+   "sha256": "1b04db44cc7685a20619896f97a32137e0f67303d156637793b4a815245857e8"
+  },
+  {
+   "arquivo": "data/processed/cotas-inundacao_sgb_atual_cota-tempo-retorno.csv",
+   "sha256": "3afd532c4d72fc14795c89e16078e31b1c3c433c172dbfa2e93fa46f9fd7ee06"
+  },
+  {
+   "arquivo": "data/processed/dados-basicos_ibge-ana_2025_municipio.csv",
+   "sha256": "a223cec8619b76b5d852b7d5801087ba4421efcb0bc4104e623d39a0fbd33799"
+  },
+  {
+   "arquivo": "data/processed/demografia-indicadores_ibge-sidra_1970-2022_municipal.csv",
+   "sha256": "a600b715e18c5ed9b6c91460f68b90919656af512a072ca0220a8d6911ffe684"
+  },
+  {
+   "arquivo": "data/processed/desastres-eventos-consolidado_s2id-doe-portal_1977-2026_evento.csv",
+   "sha256": "6c1eb32b88b1d421b321e4a63de82d42f33c985e113427438b9d7b5858f4bfbf"
+  },
+  {
+   "arquivo": "data/processed/emprego-vinculos-por-secao_mte-rais_2025_municipal.csv",
+   "sha256": "72c7f6d223da57eaf5a256363f3fa1fb13ac87e3162ac4ae47cf0336ef30ecb5"
+  },
+  {
+   "arquivo": "data/processed/energia-continuidade_aneel_2000-2026_anual.csv",
+   "sha256": "f89ae3664b157e73e3fd98dd98c9c42178ed80dca24269125ecb075a94528257"
+  },
+  {
+   "arquivo": "data/processed/favelas_comunidades_urbanas/fcu_ibge_2022_unidade.csv",
+   "sha256": "67bf2be5f0899365807a42c6b95d97345948c5e949f69d809ffe8977b381cbf6"
+  },
+  {
+   "arquivo": "data/processed/internacoes_sih-datasus_2010-2025_anual.csv",
+   "sha256": "6e9132c4891da2130ce311c6363e886c503caeb64b305349029922c24b805ead"
+  },
+  {
+   "arquivo": "data/processed/leptospirose_sinan-datasus_2000-2026_anual.csv",
+   "sha256": "1be3b30a0fe6a87e0b020d62c762d3331033116f5f9e484cd73befc57e6226c5"
+  },
+  {
+   "arquivo": "data/processed/obitos_sim-datasus_2010-2025_anual.csv",
+   "sha256": "c5758ef67a9a7397fd21a1d24d7bb71c92c5e668e7496a92a608c24bf78995e7"
+  },
+  {
+   "arquivo": "data/processed/pib-per-capita_ibge-sidra_2002-2023_municipal.csv",
+   "sha256": "207c664b7463252a72e28d906b27ba7a8ebde490ae8b489edb152806cb5c0dcd"
+  },
+  {
+   "arquivo": "data/processed/rendimento-domiciliar-per-capita_ibge-censo_2022_municipio-uf-brasil.csv",
+   "sha256": "7999549c4ef75fbdd2411562221872a31775b270709410cb87573813f5dd9698"
+  },
+  {
+   "arquivo": "data/processed/rio_regua_1940-2026_anual.csv",
+   "sha256": "76706ab3edb308421d861850aeef25298c04b59ff5aafcb92995ff94f3e2fa38"
+  },
+  {
+   "arquivo": "data/processed/risco-climatico_adaptabrasil_atual_municipal.csv",
+   "sha256": "17de4516eb64748d80d04861ad023cfdb94f0b51770e46e2e450a03b3e3cfaad"
+  },
+  {
+   "arquivo": "data/processed/saneamento_sinisa_2023-2024_municipal.csv",
+   "sha256": "46df0539dde04300efa0694e22f2647efa6429f7e955785352b8fa2e33e43cf2"
+  },
+  {
+   "arquivo": "data/processed/spi_br-dwgd-merge_1961-2026_mensal.csv",
+   "sha256": "da840f6a01b290cb3e9d265de3186560910abe0641272913c313365ad19e90f2"
+  },
+  {
+   "arquivo": "data/processed/tendencias-livro_consolidado_1942-2025.csv",
+   "sha256": "f41f3552aa751f4545b789984cb2d9af7a872465aba5c2f6ab433f8fd2f30e11"
+  },
+  {
+   "arquivo": "data/processed/uso-solo_mapbiomas-c10-v2_1985-2024_area-por-classe_anual.csv",
+   "sha256": "2c89d344f0e3e4ea00a51d03edfda5b4f3e7e22353c7edc074048ec9921489d5"
+  },
+  {
+   "arquivo": "docs/dinamica_populacional/tabelas/populacao-sexo-situacao_ibge-censo_2000-2022_municipal.csv",
+   "sha256": "ef861d78951f25a7307d77667a46c89a80ea0ecc95f4e00fe1d7ba93bf8a96c6"
+  },
+  {
+   "arquivo": "docs/exposicao_inundacao/tabelas/enderecos-populacao-por-cota_sgb-ibge-cnefe_2022_municipal.csv",
+   "sha256": "42830a7f3df4794a162c2e465a9639f505c50cae8c916467ae7df69dec1285bf"
+  },
+  {
+   "arquivo": "docs/exposicao_inundacao/tabelas/unidades-saude-cotas-inundacao_sgb-cnes-revisado_2026_unidade.csv",
+   "sha256": "57f7292c6d2803ad0d118a43f25d83c5a87e910daa6c4205e828f6fa19a781b4"
+  }
+ ],
+ "sha256": "7fe90bb08100243394adcbcdb010e277035ac1dd5824d943bf383842032f1d12"
+}

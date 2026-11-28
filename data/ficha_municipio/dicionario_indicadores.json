@@ -1,0 +1,34 @@
+{
+ "produto": "dicionario_indicadores.csv",
+ "escopo": "programa inteiro (todos os municípios); escrito à mão, não gerado",
+ "data_processamento_utc": "2026-11-28T21:13:40+00:00",
+ "validado_por": "scripts/processamento/ficha_municipio.py",
+ "regras": {
+  "id": "DIM-00, estável e nunca reusado; acréscimo só por append",
+  "situacao": "ativo | aposentado (indicador que sai é marcado, não apagado)",
+  "teto": "60 indicadores ativos",
+  "tipo": "nucleo (calculável em qualquer município da região) | condicional (depende de instrumento que pode não existir)",
+  "janela": "fixa pelo programa: censo 2022 com 2010 para variação; clima 1961–2024 e 1991–2024; normal 1991–2020; saúde de 2010 ao corte; desastres na série inteira; régua pela regra de anos completos (1942–2025)",
+  "unidades": "unidade_fenomeno, unidade_dado e unidade_decisao preenchidas só onde o livro declara; a_definir nas demais",
+  "capacidade": "indicadores sobre o instrumento; valor sim/nao; estado sempre medido; a ausência do instrumento é o valor"
+ },
+ "formato": "separador ;, UTF-8 com BOM, cabeçalho em snake_case",
+ "indicadores": 58,
+ "por_tipo": {
+  "nucleo": 50,
+  "condicional": 8
+ },
+ "por_dimensao": {
+  "clima": 12,
+  "capacidade": 11,
+  "territorio": 6,
+  "populacao": 5,
+  "saude": 5,
+  "infraestrutura": 5,
+  "rio": 4,
+  "economia": 4,
+  "inundacao": 3,
+  "riscos": 3
+ },
+ "sha256": "21afcc078d2ad0fe8551caa20e9fb43e633de8239e7df0deec2511c86d513ee1"
+}
