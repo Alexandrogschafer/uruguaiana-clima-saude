@@ -26,7 +26,9 @@ DejaVu Sans e um aviso vai para o log.
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import os
 import tempfile
 from pathlib import Path
 
@@ -79,6 +81,37 @@ TAM_RODAPE = 6.0
 _FONTE_OK: bool | None = None
 
 
+# Lote 116: PDF reproduzível byte a byte. Duas fontes de carimbo de tempo: a /CreationDate que o Matplotlib grava no PDF
+# (tirada em salvar() com metadata={"CreationDate": None}) e as datas created/modified da tabela head da fonte embutida,
+# que o fontTools tira do relógio (ou de SOURCE_DATE_EPOCH, se definido) ao gravar a instância TTF e o subconjunto. A
+# época fixa é 1980-01-01T00:00:00Z, piso do formato ZIP e valor convencional de builds reproduzíveis.
+SOURCE_DATE_EPOCH_FIXO = "315532800"
+
+
+@contextlib.contextmanager
+def _epoca_fixa():
+    """SOURCE_DATE_EPOCH fixo só durante o bloco; o valor anterior (ou a ausência) volta depois."""
+    anterior = os.environ.get("SOURCE_DATE_EPOCH")
+    os.environ["SOURCE_DATE_EPOCH"] = SOURCE_DATE_EPOCH_FIXO
+    try:
+        yield
+    finally:
+        if anterior is None:
+            os.environ.pop("SOURCE_DATE_EPOCH", None)
+        else:
+            os.environ["SOURCE_DATE_EPOCH"] = anterior
+
+
+def _data_fixa(ttf: Path) -> bool:
+    """A instância em cache foi gravada com a época fixa (lote 116)? Instância antiga, com a data do relógio, é refeita."""
+    from fontTools.misc.timeTools import epoch_diff
+    from fontTools.ttLib import TTFont
+    try:
+        return TTFont(str(ttf), lazy=True)["head"].modified == int(SOURCE_DATE_EPOCH_FIXO) - epoch_diff
+    except Exception:
+        return False
+
+
 SUBCONJUNTO_FONTE = "plus-jakarta-sans_latin.woff2"
 PESOS_FONTE = {400: "Regular", 700: "Bold"}
 
@@ -100,7 +133,8 @@ def _instancia(woff2: Path, destino: Path, peso: int, estilo: str) -> None:
     f["OS/2"].fsSelection = (f["OS/2"].fsSelection & ~0b1100001) | (0b100000 if peso >= 700 else 0b1000000)
     f["head"].macStyle = 1 if peso >= 700 else 0
     destino.parent.mkdir(parents=True, exist_ok=True)
-    f.save(str(destino))
+    with _epoca_fixa():  # lote 116: a data da head vai para a fonte embutida no PDF
+        f.save(str(destino))
 
 
 def _registrar_fonte() -> str:
@@ -113,7 +147,7 @@ def _registrar_fonte() -> str:
         for peso, estilo in PESOS_FONTE.items():
             # nome do TTF leva subconjunto e peso: um TTF velho de outro subconjunto não é reaproveitado
             destino = pasta / f"PlusJakartaSans-{woff2.stem.split('_')[-1]}-{peso}.ttf"
-            if not destino.exists() or destino.stat().st_mtime < woff2.stat().st_mtime:
+            if not destino.exists() or destino.stat().st_mtime < woff2.stat().st_mtime or not _data_fixa(destino):
                 _instancia(woff2, destino, peso, estilo)
             font_manager.fontManager.addfont(str(destino))
             nome = font_manager.FontProperties(fname=str(destino)).get_name()
@@ -241,11 +275,15 @@ def num(x, casas: int = 1) -> str:
 
 
 def salvar(fig, saida: Path, nome: str) -> list[Path]:
-    """Grava PNG (300 dpi) e PDF com o mesmo nome. Sem bbox 'tight' para manter 16 x 9/10 cm."""
+    """Grava PNG (300 dpi) e PDF com o mesmo nome. Sem bbox 'tight' para manter 16 x 9/10 cm.
+
+    Lote 116: o PDF sai sem /CreationDate e com SOURCE_DATE_EPOCH fixo durante a gravação (datas da fonte embutida),
+    para ser reproduzível byte a byte. O PNG não muda (já reproduzia)."""
     saida.mkdir(parents=True, exist_ok=True)
     arqs = [saida / f"{nome}.png", saida / f"{nome}.pdf"]
     fig.savefig(arqs[0], dpi=DPI)
-    fig.savefig(arqs[1])
+    with _epoca_fixa():
+        fig.savefig(arqs[1], metadata={"CreationDate": None})
     plt.close(fig)
     return arqs
 
