@@ -107,6 +107,18 @@ Resumo dos três caminhos:
 - produto geográfico (vetor, raster, tabela com geometria): nenhum dos dois vale; só é
   congelado depois da conferência no mapa pelo responsável.
 
+Figura gerada por roteiro (lotes 116–118, 2026-11-28): a conferência por recálculo de uma figura
+do livro (``scripts/figuras_livro/``) exige sha256 IDÊNTICO no PNG e no PDF entre a figura
+regerada e a que está em ``10_figuras_livro/``. Desde o lote 116, ``estilo.salvar`` grava o PDF
+sem ``/CreationDate`` e com ``SOURCE_DATE_EPOCH`` fixo (315532800, 1980-01-01T00:00:00Z), também
+nas instâncias TTF da fonte embutida, e o PDF passou a reproduzir byte a byte. Ressalva datada:
+ATÉ 2026-11-28 (lote 115 e anteriores) o PDF não reproduzia por causa dos carimbos de tempo, e o
+critério aceito nessa janela foi "PNG com sha256 idêntico e PDF idêntico objeto a objeto,
+ignorando só a ``/CreationDate`` e as datas da tabela ``head`` das fontes embutidas (created,
+modified, checkSumAdjustment)". As conferências de figura feitas até essa data seguem esse critério.
+Os PDF de ``10_figuras_livro/`` foram regravados com carimbos fixos no lote 118 (PNG inalterados,
+exceto o da figura 2.3, que diferia em 2 pixels de antisserrilhado, com os números conferidos).
+
 Congelamento (lote 104): ``congelar(caminho)`` (também pela linha de comando,
 ``python scripts/utils/conferencia.py congelar <produto>``) e o
 ``lst_congelamento.py`` chamam ``exigir_forma_completa``, que recusa congelar
