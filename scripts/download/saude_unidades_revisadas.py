@@ -51,6 +51,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "utils"))
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 from recorte_municipio import CRS_PADRAO, carregar_area_estudo  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -202,7 +203,7 @@ def main() -> None:
     SAIDA_PROC.parent.mkdir(parents=True, exist_ok=True)
     u.to_file(SAIDA_PROC, driver="GPKG", layer="unidades_saude_esf_ubs")
     meta = {
-        "produto": SAIDA_PROC.name, "fonte": CREDITO, "status": "pendente de conferência", "ligado_ao_portal": False,
+        "produto": SAIDA_PROC.name, "fonte": CREDITO, "status": conferencia.STATUS_PENDENTE, "ligado_ao_portal": False,
         "registros_retirados_da_origem": CNES_RETIRADOS,
         "codigo_ibge": a.codigo_ibge, "crs": CRS_PADRAO, "origem_sha256": soma, "campos_retirados": CAMPOS_RETIRADOS,
         "selecao": {"ESF": "tipo_unidade ESF e categoria APS (18)", "UBS": sorted(UBS_INTERIOR),
@@ -215,7 +216,7 @@ def main() -> None:
         "data_acesso": datetime.now(timezone.utc).isoformat(timespec="seconds"),  # data da coleta (rodada 121: bruto_mais_recente decide por ela)
         "script": "scripts/download/saude_unidades_revisadas.py",
     }
-    SAIDA_PROC.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    conferencia.registrar_meta(SAIDA_PROC, meta, destino_json=SAIDA_PROC.with_suffix(".json"))
     logger.info("Camada de trabalho: %s (%d unidades)", SAIDA_PROC.name, len(u))
     pd.set_option("display.width", 250)
     print(u.drop(columns="geometry").to_string(index=False))

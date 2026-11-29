@@ -40,6 +40,7 @@ import geopandas as gpd
 import requests
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "utils"))
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 from recorte_municipio import CAMINHO_AREA_ESTUDO_PADRAO, CRS_PADRAO  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -166,7 +167,7 @@ def main() -> None:
     if SAIDA.exists():
         SAIDA.unlink()
     b.to_file(SAIDA, layer="bairros", driver="GPKG")
-    SAIDA.with_suffix(".json").write_text(json.dumps({
+    conferencia.registrar_meta(SAIDA, {
         "produto": SAIDA.name, "codigo_ibge": codigo, "uf": uf, "crs": CRS_PADRAO, "fonte": FONTE, "fonte_url": URL.format(uf=uf),
         "arquivo_bruto": str(arq.relative_to(RAIZ)) if arq else None, "crs_origem": crs_origem, "campos_da_fonte": campos_da_fonte,
         "transformacao_aplicada": origem,
@@ -184,7 +185,7 @@ def main() -> None:
         "conferencia_contra_a_dissolucao_dos_setores": {"bairros_so_nos_setores": so_nos_setores, "por_bairro": conf},
         "status": "fora do portal; publicação a decidir",
         "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds")},
-        ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        destino_json=SAIDA.with_suffix(".json"))
     logger.info("gravado: %s — %d bairros, %d setores, %d habitantes, %.2f km²", SAIDA.relative_to(RAIZ), len(b),
                 b.setores_2022.sum(), b.populacao_2022.sum(), b.area.sum() / 1e6)
 

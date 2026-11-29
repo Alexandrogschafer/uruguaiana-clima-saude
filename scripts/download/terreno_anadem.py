@@ -71,6 +71,14 @@ CAMINHO_SAIDA_DEFAULT = RAIZ / "data" / "raw" / "raster" / "mdt_anadem_atual_30m
 
 URL_GRADE_MGRS = "https://www.ufrgs.br/hge/wp-content/uploads/2024/04/anadem_mgrs.zip"
 BASE_URL_TILES = "https://metadados.snirh.gov.br/files/anadem_v1_tiles/anadem_v1_{tile}.tif"
+
+# referência vertical (rodada A58): o produto não a declara; os derivados herdam este campo do .json do bruto
+REFERENCIA_VERTICAL = [
+    "referência vertical não declarada pelo produto: o artigo de Laipelt et al. (2024, Remote Sensing 16, 2321) não nomeia o datum vertical do ANADEM",
+    "por herança do insumo, a referência é muito provavelmente o geoide EGM2008 (EPSG:3855), datum vertical do Copernicus DEM GLO-30, do qual o ANADEM remove o viés de vegetação",
+    "os dados de calibração (GEDI L2A e ICESat-2 ATL03) são referidos ao elipsoide WGS84, e o artigo não informa se houve conversão antes do treinamento",
+    "INCOMPATÍVEL com as altitudes de régua deste projeto, que usam o datum de Imbituba; a diferença entre as duas referências não está quantificada aqui. Não converter nem comparar altitudes do ANADEM com cotas de régua.",
+]
 VERSAO_ANADEM = "v1.0 (2024-02-20)"
 URL_PAGINA_PROJETO = "https://www.ufrgs.br/hge/anadem-modelo-digital-de-terreno-mdt/"
 URL_REPOSITORIO = "https://github.com/HGE-IPH/anadem"
@@ -158,6 +166,7 @@ def salvar_metadados(caminho_saida: Path, tiles: list[str], area_estudo_bacias: 
         "resolucao_original_graus": 0.000269494585236,  # ~30 m no equador; confirmado via gdalinfo do tile
         "resolucao_original_aprox_m": 30,
         "crs_original": "EPSG:4326",
+        "referencia_vertical": REFERENCIA_VERTICAL,
         "crs_processado": CRS_PADRAO,
         "resolucao_processada_m": info_raster["resolucao_m"],
         "raster_final": info_raster,

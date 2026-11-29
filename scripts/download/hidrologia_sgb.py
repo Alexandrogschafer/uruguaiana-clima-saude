@@ -42,10 +42,15 @@ CRS_ORIGEM = "EPSG:4674"  # SIRGAS 2000 geográfico — solicitado via outSR na 
 
 BASE_URL = "https://geoportal.sgb.gov.br/server/rest/services/hidrologia/BACIA_DO_URUGUAI_URUGUAIANA/MapServer"
 
+NOTA_TR_1205 = (
+    "TR de 1.205 cm: o SGB publica 9,2 anos no relatório das manchas (D005, Tab. 2) e 9,0 anos no atributo TR do serviço de mapas (MapServer, camada 5, conferido em 2026-10-02); o projeto adotou 9,0, o valor do serviço; nenhum documento do acervo diz qual dos dois o SGB considera correto (A67)"
+)
+
 CAMADAS = [
     {"layer_id": 3, "cota_cm": 833, "tr_anos": 1.3},
     {"layer_id": 4, "cota_cm": 952, "tr_anos": 1.9},
-    {"layer_id": 5, "cota_cm": 1205, "tr_anos": 9.0},  # atributo TR do serviço = 9 (conferido em 2026-10-02)
+    {"layer_id": 5, "cota_cm": 1205, "tr_anos": 9.0,  # atributo TR do serviço = 9 (conferido em 2026-10-02)
+     "nota_tr": NOTA_TR_1205},
     {"layer_id": 6, "cota_cm": 1252, "tr_anos": 13.4},
 ]
 
@@ -138,6 +143,7 @@ def salvar_saida(gdf: gpd.GeoDataFrame, caminho_base: Path, camadas: list[dict])
                 "tr_anos": c["tr_anos"],
                 "url_consulta": montar_url_camada(c["layer_id"]),
                 "area_km2": areas_km2.get(str(c["cota_cm"])),
+                **({"nota_tr": c["nota_tr"]} if "nota_tr" in c else {}),
             }
             for c in camadas
         ],

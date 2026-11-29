@@ -73,7 +73,7 @@ def main() -> None:
     # e fica de fora; a estação é identificada pela coluna e pelas coordenadas, cruzadas com as listas
     # do INMET (rodada A11).
     with np.load(npz, allow_pickle=False) as f:
-        dados, latlon, nome_code = f["data"], f["lat_lon_alt"], str(f["name_code"])
+        dados, latlon = f["data"], f["lat_lon_alt"]  # name_code (caminho local de autor da fonte) não é lido
     inmet = []
     for arq in sorted((RAIZ / "data" / "raw" / "inmet").glob("estacoes_inmet-*_atual.json")):
         inmet += json.loads(arq.read_text(encoding="utf-8"))
@@ -127,7 +127,10 @@ def main() -> None:
         "data_processamento_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "ponto_referencia_lonlat": [a.lon, a.lat],
         "celula_centro_lonlat": [round(c_lon, 4), round(c_lat, 4)], "celula_resolucao_graus": RES,
-        "n_estacoes_no_arquivo": int(dados.shape[1]), "name_code": nome_code,
+        "n_estacoes_no_arquivo": int(dados.shape[1]),
+        # lote 91: o campo name_code do arquivo da fonte é o caminho local do script de um autor do BR-DWGD; não é
+        # copiado para o produto (só se registra que existe)
+        "name_code": "omitido: caminho local de um autor da fonte, sem uso para o projeto (lote 91)",
         "campo_ID_nao_lido": "array de objetos (exige pickle); não carregado por segurança",
         "periodo": [a.inicio, a.fim],
         "metodo": "reconstrução das bandas de controle a partir das entradas: por dia, estações com Tmax "

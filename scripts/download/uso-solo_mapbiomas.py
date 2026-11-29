@@ -12,8 +12,9 @@ tabela resumo para visualizar a evolução das classes ao longo do tempo:
 
 Investigação de fonte (feita antes de codificar)
 --------------------------------------------------
-1. Coleção usada: Collection 10 do MapBiomas Brasil (o site chama de
-   "Coleção 10.1"), cobrindo 1985–2024. Confirmado em
+1. Coleção usada: Collection 10 do MapBiomas Brasil, que é a Coleção 10
+   coverage_v2 — NÃO a "Coleção 10.1" (coverage_v1), como a rodada A78
+   mostrou pixel a pixel (correção de registro na A79) —, cobrindo 1985–2024. Confirmado em
    https://storage.googleapis.com/mapbiomas-public/initiatives/brasil/
    collection_10/lulc/coverage/brazil_coverage_2024.tif (HTTP 200, GeoTIFF,
    last-modified 2025-08-13). Coleções antigas (ex. collection_9, pasta
@@ -123,7 +124,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger(__name__)
 
 CODIGO_IBGE_DEFAULT = "4322400"  # Uruguaiana, RS
-COLECAO = "collection_10"  # MapBiomas Brasil — "Coleção 10.1" no site, pasta collection_10 no bucket
+COLECAO = "collection_10"  # MapBiomas Brasil — Coleção 10 coverage_v2 (não a 10.1; A78/A79), pasta collection_10 no bucket
 ANO_MIN, ANO_MAX = 1985, 2024
 PASSO_SERIE_ANOS = 5
 
@@ -430,8 +431,8 @@ def calcular_classes_presentes(caminho_raster: Path) -> dict:
 def montar_metadados(ano: int, codigo_ibge: str, nome_municipio: str, estatisticas_classes: dict,
                      coleta: dict | None = None) -> dict:
     meta = {
-        "fonte": "MapBiomas Brasil — Coleção 10 (Land Use and Land Cover, produto 'coverage')",
-        "colecao": f"{COLECAO} (chamada de 'Coleção 10.1' no site oficial; série 1985-2024)",
+        "fonte": "MapBiomas Brasil — Coleção 10, coverage_v2 (Land Use and Land Cover, produto 'coverage', bucket collection_10)",
+        "colecao": f"{COLECAO} = Coleção 10, coverage_v2 (não é a 'Coleção 10.1'/coverage_v1; A78/A79); série 1985-2024",
         "ano": ano,
         "url_raster_original": montar_url(ano),
         "url_pagina_colecao": URL_COLECAO_INFO,
@@ -556,8 +557,8 @@ def gerar_tabela_serie_temporal(diretorio_raster: Path, caminho_saida_csv: Path,
 
     anos_incluidos = sorted({ano for ano, _ in metadados_disponiveis})
     metadados_tabela = {
-        "fonte": "MapBiomas Brasil — Coleção 10 (Land Use and Land Cover, produto 'coverage')",
-        "colecao": f"{COLECAO} (chamada de 'Coleção 10.1' no site oficial; série 1985-2024)",
+        "fonte": "MapBiomas Brasil — Coleção 10, coverage_v2 (Land Use and Land Cover, produto 'coverage', bucket collection_10)",
+        "colecao": f"{COLECAO} = Coleção 10, coverage_v2 (não é a 'Coleção 10.1'/coverage_v1; A78/A79); série 1985-2024",
         "descricao": (
             "Área (km²) por classe de uso e cobertura do solo, por ano, na área de estudo — "
             "agregado dos metadados por ano gerados por scripts/download/uso-solo_mapbiomas.py"
