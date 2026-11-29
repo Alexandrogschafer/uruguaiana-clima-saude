@@ -279,6 +279,18 @@ def salvar(fig, saida: Path, nome: str) -> list[Path]:
 
     Lote 116: o PDF sai sem /CreationDate e com SOURCE_DATE_EPOCH fixo durante a gravação (datas da fonte embutida),
     para ser reproduzível byte a byte. O PNG não muda (já reproduzia)."""
+    # ATENÇÃO (lotes 128 a 130): o constrained_layout de nova_figura NÃO é idempotente. Cada gravação resolve a
+    # disposição de novo, partindo do estado deixado pela anterior, e uma segunda resolução da mesma figura desloca
+    # os eixos (na 2.3, x0 de 0,08929 para 0,09093).
+    # - Por isso NINGUÉM deve acrescentar draw(), tight_layout() ou uma gravação a mais com o motor ligado antes ou
+    #   entre as duas gravações abaixo: isso muda os bytes de figura congelada em 10_figuras_livro/.
+    # - O PNG congelado vem da PRIMEIRA resolução e o PDF congelado da SEGUNDA, por efeito desta ordem de gravação.
+    #   Trocar a ordem (PDF antes do PNG) muda os bytes do PDF, e também do PNG.
+    # - Mesmo sem nada disso, a resolução varia 1 ulp com o estado da memória do processo (lote 128), e o PNG da
+    #   2.3 às vezes sai com 2 pixels de 1 unidade; a conferência tolera isso (conferencia.comparar_figura, lote 130).
+    # - Existe saída determinística: o patch do lote 129 resolve uma vez por formato, arredonda a posição dos eixos a
+    #   1e-9 e desliga o motor. NÃO foi adotada porque troca 21 PNG e 52 PDF e muda o desenho de 31 figuras; adotá-la
+    #   exige recongelar e reconferir no mapa, decisão do responsável.
     saida.mkdir(parents=True, exist_ok=True)
     arqs = [saida / f"{nome}.png", saida / f"{nome}.pdf"]
     fig.savefig(arqs[0], dpi=DPI)
