@@ -97,6 +97,16 @@ pip install -r requirements.txt
 python scripts/download/vetor_ibge.py --codigo-ibge 4322400
 ```
 
+## Relatório de cada lote (destino fixo)
+
+O relatório final de cada lote vai, sempre e somente, para a pasta
+`09_registro_de_trabalho/relatorios_claude_code/` da pasta do projeto no
+Desktop do responsável (fora do repositório), com o nome
+`lote_NNN_<assunto>.md`. Não vai para Downloads, nem para a raiz do
+repositório, nem para pasta temporária. Vale mesmo que o prompt do lote não
+peça arquivo. O caminho absoluto está em `CLAUDE.local.md`, local e fora do
+git, porque a trava pré-commit barra caminho de pasta pessoal (lote 126).
+
 ## O que NÃO fazer
 
 - Não hardcodear o polígono do município direto em scripts de
