@@ -82,6 +82,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--estacoes", nargs="+", default=["02957001", "02957004"])
     ap.add_argument("--forcar", action="store_true")
+    ap.add_argument("--cobertura", default="precipitacao_ana-pluviometros_cobertura-decada.csv",
+                    help="nome do CSV de cobertura por década em data/processed (lote 124: estação nova vai para arquivo "
+                         "próprio, sem regravar o das estações já usadas no livro)")
     a = ap.parse_args()
     DIR_RAW.mkdir(parents=True, exist_ok=True)
     agora = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -122,7 +125,7 @@ def main() -> None:
         logger.info("%s: %s a %s, %d dias válidos", cod, validos["data"].min().date(),
                     validos["data"].max().date(), len(validos))
     cob = pd.DataFrame(cobertura)
-    p = DIR_PROC / "precipitacao_ana-pluviometros_cobertura-decada.csv"
+    p = DIR_PROC / a.cobertura
     cob.to_csv(p, index=False)
     p.with_suffix(".json").write_text(json.dumps({
         "fonte": "ANA — HidroWeb", "url": URL, "data_processamento_utc": agora, "estacoes": a.estacoes,
