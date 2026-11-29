@@ -60,7 +60,7 @@ A imagem `_conferencia.png` mostra a figura de origem com três contornos extra�
 - Rótulos, símbolos e linhas desenhados sobre uma classe são fechados por interpolação; ali o contorno é aproximado.
 - Fora do quadro do mapa não há dado: ausência de mancha não significa ausência de risco.
 - No modo cumulativo o aninhamento se confere pela área da sobra (classe anterior menos a seguinte: menos de 1 m²), não por `contains`.
-- A versão do script anterior à rodada 15 deslocava tudo um pixel; camadas daquela versão têm de ser regeradas.
+- Versões do script anteriores à correção de meio pixel deslocavam tudo um pixel; camadas geradas por elas têm de ser regeradas.
 - A classe mais frequente de um mapa pode incluir o leito do rio: conferir antes de comparar áreas.
 
 ## PDF vetorial de CAD

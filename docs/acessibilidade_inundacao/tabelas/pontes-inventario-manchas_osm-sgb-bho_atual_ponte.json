@@ -4,7 +4,7 @@
   "codigo_ibge": "4322400",
   "crs": "EPSG:31981",
   "status": "pendente de conferência",
-  "nota_dependencia": "Desde o lote 100 o livro deixou de citar este inventário: o capítulo 8 calcula as pontes da rede principal sobre o produto SA11 conferido (trechos-interrompidos-cotas_osm-sgb_atual_linhas). Status mantido como pendente de conferência.",
+  "nota_dependencia": "O livro não cita este inventário: o capítulo 8 calcula as pontes da rede principal sobre o produto SA11 conferido (trechos-interrompidos-cotas_osm-sgb_atual_linhas). Status mantido como pendente de conferência.",
   "ligado_ao_portal": false,
   "script": "scripts/processamento/acessibilidade_inundacao.py",
   "fontes": [
@@ -30,5 +30,13 @@
     ],
     "n_criticos": 15
   },
-  "descricao": "pontes/viadutos do OSM (trechos 'bridge' contíguos agrupados) a até 300 m da maior mancha; por cota, se a ponte e as ruas de chegada ficam dentro da mancha — lista para conferência em campo"
+  "descricao": "pontes/viadutos do OSM (trechos 'bridge' contíguos agrupados) a até 300 m da maior mancha; por cota, se a ponte e as ruas de chegada ficam dentro da mancha — lista para conferência em campo",
+  "historico_de_notas": [
+    {
+      "campo": "nota_dependencia",
+      "data": "2026-11-29",
+      "motivo": "retirada a referência de processo interno; o conteúdo da nota não muda",
+      "sha256_texto_anterior": "75086d4f39739cb3ca49e6b7457365a14c2c7f399c97a39a8da07efd70cb214c"
+    }
+  ]
 }

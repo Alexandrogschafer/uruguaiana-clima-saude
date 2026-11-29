@@ -16,7 +16,7 @@ pontes decidem isso?
   é destino.
 - **Origens:** os 47.193 endereços de domicílio particular do CNEFE 2022. A população
   de cada setor censitário é repartida igualmente entre os endereços do setor — é uma
-  estimativa, como nas rodadas anteriores.
+  estimativa.
 - **Rede:** malha viária do OpenStreetMap (vias de veículos), baixada de novo com as
   pontes como trechos próprios (na cópia antiga, a ponte vinha fundida às ruas de
   chegada). A rede é tratada como de mão dupla, porque o deslocamento até a unidade é
@@ -100,7 +100,7 @@ pessoas.
 Junto às manchas há 35 lugares onde uma via cruza um curso d'água da base hidrográfica
 da ANA; em 33 deles não há ponte marcada no OpenStreetMap. Pode ser bueiro, ponte não
 mapeada ou desalinhamento da base hidrográfica. É a lista de conferência em campo mais
-útil desta rodada.
+útil deste documento.
 
 ## Trechos críticos
 

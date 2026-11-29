@@ -26,7 +26,7 @@ Arquivo igual ao que já existe não é regravado; arquivo diferente não é sob
 
 | Situação | Significado |
 |---|---|
-| baixado | baixado e conferido nesta ou em outra rodada |
+| baixado | baixado e conferido, nesta execução do roteiro ou numa anterior |
 | já tínhamos | cópia local do responsável, ou arquivo idêntico a outro já guardado |
 | recusado pelo site | o site negou o pedido (403, captcha, verificação de navegador, login) |
 | sem arquivo aberto | a página existe, mas não oferece o arquivo |
