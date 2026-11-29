@@ -59,13 +59,31 @@ NOTA_PONTA = f"{ANO_FORA} esmaecido e fora do período: a célula da grade perde
 # são apurados do dado (scripts/utils/janela_por_variavel.py), não escritos à mão.
 import janela_por_variavel as JV  # noqa: E402
 COD_IBGE = str(json.loads((E.RAIZ / "config" / "area_estudo.geojson").read_text(encoding="utf-8"))["features"][0]["properties"]["codarea"])
-FIM_CHUVA = JV.fim(COD_IBGE, "pr")
-FIM_TEMP = JV.fim(COD_IBGE, "Tmax")
-_AP_PR = JV.apurar(COD_IBGE, "pr")
-NOTA_CHUVA = (f"Chuva: série até {FIM_CHUVA}, último ano com pluviômetro de entrada "
-              f"{'na célula' if _AP_PR['estacoes_de_entrada_dentro_da_celula'] else 'na vizinhança'} do pixel urbano "
-              f"(janela por variável)")
-POR_QUE_TEMP = JV.declaracao(COD_IBGE, "Tmax")
+# Lote 127: a janela é apurada na primeira vez que for pedida (função com cache), não no import, para que o módulo
+# importe num clone sem data/processed/. Mesmos valores de antes.
+@functools.lru_cache(maxsize=None)
+def fim_chuva() -> int:
+    return JV.fim(COD_IBGE, "pr")
+
+
+@functools.lru_cache(maxsize=None)
+def fim_temp() -> int:
+    return JV.fim(COD_IBGE, "Tmax")
+
+
+@functools.lru_cache(maxsize=None)
+def nota_chuva() -> str:
+    ap_pr = JV.apurar(COD_IBGE, "pr")
+    return (f"Chuva: série até {fim_chuva()}, último ano com pluviômetro de entrada "
+            f"{'na célula' if ap_pr['estacoes_de_entrada_dentro_da_celula'] else 'na vizinhança'} do pixel urbano "
+            f"(janela por variável)")
+
+
+@functools.lru_cache(maxsize=None)
+def por_que_temp() -> str:
+    return JV.declaracao(COD_IBGE, "Tmax")
+
+
 import mapas_livro as M  # noqa: E402
 import figuras_lote83 as L83  # noqa: E402  (lote 83: 4.2, 8.1, 8.3, 8.4, 10.1, 10.2, 11.1–11.3, 12.1–12.3)
 
@@ -130,7 +148,7 @@ MESES_EXTENSO = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "ju
 
 def fig_2_1(saida):
     d = dwgd_mensal()
-    d = d[d.ano <= FIM_CHUVA]  # lote 122: climatologia da chuva até o ano terminal da chuva (janela por variável)
+    d = d[d.ano <= fim_chuva()]  # lote 122: climatologia da chuva até o ano terminal da chuva (janela por variável)
     q = d.groupby("m")["pr_pixel_urbano"].quantile([0.1, 0.25, 0.5, 0.75, 0.9]).unstack()
     n = normais()
     n91 = n[(n.periodo == "1991-2020") & (n.variavel == "precipitacao_mm") & (n.mes != "ano")].set_index("mes")["valor"]
@@ -145,18 +163,18 @@ def fig_2_1(saida):
     ax.set_ylabel("Chuva no mês (mm)")
     ax.set_ylim(0, None)
     ax.grid(axis="x", visible=False)
-    leg = [Line2D([], [], marker="o", ls="", color=C["primaria"], label=f"mediana 1961–{FIM_CHUVA}"),
+    leg = [Line2D([], [], marker="o", ls="", color=C["primaria"], label=f"mediana 1961–{fim_chuva()}"),
            Patch(facecolor=C["fundo_suave"], edgecolor=C["primaria"], lw=0.6, label="metade central dos anos (P25–P75)"),
            Line2D([], [], color=C["contexto"], lw=1.0, label="8 em cada 10 anos (P10–P90)"),
            Line2D([], [], marker="D", ls="", markerfacecolor="white", markeredgecolor=C["laranja"], label="normal 1991–2020 (INMET)")]
     ax.legend(handles=leg, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 1.02))
     ax.set_ylim(0, q[0.9].max() * 1.28)
-    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–{FIM_CHUVA}; {FONTE_NORMAIS}.")
+    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–{fim_chuva()}; {FONTE_NORMAIS}.")
     return fig, {"produto": [P / "clima_br-dwgd_1961-2025_mensal.csv", P / "clima_inmet-normais_1961-2020_mensal.csv"],
                  "fonte": "Xavier, Scanlon, King e Alves (2022), BR-DWGD v3.2.4; INMET, Normais Climatológicas do Brasil 1991–2020",
                  "ativos": "CA19 (livre); CA20 (livre)",
-                 "registro": {"figura": "2.1", "rodada": "lote 91; janela por variável no lote 122", "periodo_climatologia": [1961, FIM_CHUVA],
-                              "janela_por_variavel": NOTA_CHUVA,
+                 "registro": {"figura": "2.1", "rodada": "lote 91; janela por variável no lote 122", "periodo_climatologia": [1961, fim_chuva()],
+                              "janela_por_variavel": nota_chuva(),
                               "mediana_mm": {MESES[i - 1]: round(float(v), 1) for i, v in q[0.5].items()},
                               "p25_mm": {MESES[i - 1]: round(float(v), 1) for i, v in q[0.25].items()},
                               "p75_mm": {MESES[i - 1]: round(float(v), 1) for i, v in q[0.75].items()},
@@ -171,7 +189,7 @@ def fig_2_2(saida):
     n = normais()
     na = n[(n.variavel == "precipitacao_mm") & (n.mes == "ano")].set_index("periodo")["valor"]
     fig, ax = E.nova_figura(9, rodape_cm=0.95)
-    dentro = a.index <= FIM_CHUVA  # lote 122: chuva até o ano terminal da chuva
+    dentro = a.index <= fim_chuva()  # lote 122: chuva até o ano terminal da chuva
     ax.bar(a.index[dentro], a.values[dentro], width=0.75, color=C["contexto"], zorder=2)
     ax.bar(a.index[~dentro], a.values[~dentro], width=0.75, facecolor="white", edgecolor=C["contexto"], lw=0.7, zorder=2)
     for ano_f in a.index[~dentro]:
@@ -195,12 +213,12 @@ def fig_2_2(saida):
     ax.yaxis.set_major_formatter(FuncFormatter(E.milhar))
     ax.spines["bottom"].set_bounds(1959.5, 2025.5)
     ax.annotate("barras: total anual, BR-DWGD", (1961, a.max() * 1.02), fontsize=E.TAM_TEXTO - 0.5, color=C["tinta2"])
-    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–{FIM_CHUVA}; normais: {FONTE_NORMAIS}.\n{NOTA_CHUVA}.")
+    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–{fim_chuva()}; normais: {FONTE_NORMAIS}.\n{nota_chuva()}.")
     return fig, {"produto": [P / "clima_br-dwgd_1961-2025_mensal.csv", P / "clima_inmet-normais_1961-2020_mensal.csv"],
                  "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4; INMET, Normais Climatológicas 1961–1990, 1981–2010 e 1991–2020",
                  "ativos": "CA19 (livre); CA20 (livre)",
                  "registro": {"figura": "2.2", "rodada": "lote 91; janela por variável no lote 122", "periodo_desenhado": [int(a.index.min()), int(a.index.max())],
-                              "janela_por_variavel": NOTA_CHUVA,
+                              "janela_por_variavel": nota_chuva(),
                               "periodo_fora_do_teste": [int(x) for x in a.index[~dentro]],
                               "total_anual_mm_fora": {int(k): round(float(v), 1) for k, v in a[~dentro].items()},
                               "normais_mm": {k: float(v) for k, v in na.items()}}}
@@ -285,7 +303,7 @@ def fig_2_3(saida):
                                           "b": f"Tmax e Tmin médias anuais do pixel urbano do BR-DWGD, 1961–{FIM_TESTE} ({ANO_FORA} esmaecido, fora do teste), com reta de Sen onde p < 0,05"},
                               "retas_desenhadas": retas, "sem_reta": sem,
                               "ressalva": "o painel (b) não traz temperatura média: o BR-DWGD não tem média compensada",
-                              "por_que_2025_fora": f"janela por variável (lote 122): {POR_QUE_TEMP}; a entrada de temperatura é a A809, "
+                              "por_que_2025_fora": f"janela por variável (lote 122): {por_que_temp()}; a entrada de temperatura é a A809, "
                                                    "na célula vizinha ao pixel urbano, que falha a partir de 18/08/2025 e já vinha "
                                                    "degradada de março a agosto de 2025 (o rodapé da figura, de antes do lote 122, diz "
                                                    "'célula sem estação de entrada': a estação nunca esteve dentro da célula)"}}
@@ -1346,7 +1364,7 @@ def extremos() -> pd.DataFrame:
 def fig_10_3(saida):
     e = extremos()
     fig, ax = E.nova_figura(9, rodape_cm=0.95)
-    dentro, fora = e[e.ano <= FIM_CHUVA], e[e.ano > FIM_CHUVA]  # lote 122: chuva até o ano terminal da chuva
+    dentro, fora = e[e.ano <= fim_chuva()], e[e.ano > fim_chuva()]  # lote 122: chuva até o ano terminal da chuva
     ax.bar(dentro.ano, dentro.cdd_pixel_urbano, width=0.75, color=C["primaria"], zorder=2)
     ax.bar(fora.ano, fora.cdd_pixel_urbano, width=0.75, facecolor="white", edgecolor=C["primaria"], lw=0.7, zorder=2)
     for _, t in fora.iterrows():
@@ -1359,10 +1377,10 @@ def fig_10_3(saida):
     ax.set_ylabel("Maior sequência de dias\nsecos no ano (dias)")
     ax.set_ylim(0, e.cdd_pixel_urbano.max() * 1.15)
     eixo_anos(ax)
-    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–{FIM_CHUVA}. Dia seco: chuva < 1 mm; sequência cortada na virada do ano.\n{NOTA_CHUVA}.")
+    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–{fim_chuva()}. Dia seco: chuva < 1 mm; sequência cortada na virada do ano.\n{nota_chuva()}.")
     return fig, {"produto": [P / "clima_br-dwgd-extremos_1961-2025_anual.csv"],
                  "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4 (índice CDD)", "ativos": "CA19 (livre)",
-                 "registro": {"figura": "10.3", "rodada": "lote 91; janela por variável no lote 122", "janela_por_variavel": NOTA_CHUVA,
+                 "registro": {"figura": "10.3", "rodada": "lote 91; janela por variável no lote 122", "janela_por_variavel": nota_chuva(),
                               "tres_maiores": {int(t.ano): int(t.cdd_pixel_urbano) for _, t in top.iterrows()},
                               "fora_do_teste": {int(t.ano): int(t.cdd_pixel_urbano) for _, t in fora.iterrows()}}}
 

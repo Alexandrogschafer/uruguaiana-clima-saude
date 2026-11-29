@@ -27,13 +27,29 @@ import mapas_livro as M
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils"))
 from periodo_livro import ANO_FORA, FIM_TESTE  # noqa: E402
+import functools  # noqa: E402
 import json as _json  # noqa: E402
 import janela_por_variavel as JV  # noqa: E402  (lote 122: janela por variável)
 _COD = str(_json.loads((Path(__file__).resolve().parents[2] / "config" / "area_estudo.geojson").read_text(encoding="utf-8"))["features"][0]["properties"]["codarea"])
-FIM_CHUVA, FIM_TEMP = JV.fim(_COD, "pr"), JV.fim(_COD, "Tmax")
-_AP_PR = JV.apurar(_COD, "pr")
-NOTA_CHUVA = (f"Chuva: série até {FIM_CHUVA}, último ano com pluviômetro de entrada "
-              f"{'na célula' if _AP_PR['estacoes_de_entrada_dentro_da_celula'] else 'na vizinhança'} do pixel urbano (janela por variável)")
+# Lote 127: a janela é apurada na primeira vez que for pedida (função com cache), não no import, para que o módulo
+# importe num clone sem data/processed/. Mesmos valores de antes.
+@functools.lru_cache(maxsize=None)
+def fim_chuva() -> int:
+    return JV.fim(_COD, "pr")
+
+
+@functools.lru_cache(maxsize=None)
+def fim_temp() -> int:
+    return JV.fim(_COD, "Tmax")
+
+
+@functools.lru_cache(maxsize=None)
+def nota_chuva() -> str:
+    ap_pr = JV.apurar(_COD, "pr")
+    return (f"Chuva: série até {fim_chuva()}, último ano com pluviômetro de entrada "
+            f"{'na célula' if ap_pr['estacoes_de_entrada_dentro_da_celula'] else 'na vizinhança'} do pixel urbano "
+            f"(janela por variável)")
+
 
 RAIZ = E.RAIZ
 P, R, G = RAIZ / "data" / "processed", RAIZ / "data" / "raw", RAIZ / "data" / "geoportal"
@@ -476,11 +492,11 @@ def fig_10_1(saida):
                     fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
     ax.axhline(0, color=C["base"], lw=0.6, zorder=1)
     cores = np.where(s.values <= -1, C["destaque"], np.where(s.values < 0, C["contexto"], C["primaria"]))
-    no_teste = s.index.year <= FIM_CHUVA  # lote 122: o SPI sai da chuva; vai até o ano terminal da chuva
+    no_teste = s.index.year <= fim_chuva()  # lote 122: o SPI sai da chuva; vai até o ano terminal da chuva
     ax.bar(s.index[no_teste], s.values[no_teste], width=31, color=cores[no_teste], lw=0, zorder=2)
     ax.bar(s.index[~no_teste], s.values[~no_teste], width=31, color=cores[~no_teste], alpha=0.3, lw=0, zorder=2)
     if (~no_teste).any():
-        ax.annotate(f"{FIM_CHUVA + 1}:\nsem\nestação", (s.index[~no_teste][0], 2.75), ha="left", va="top",
+        ax.annotate(f"{fim_chuva() + 1}:\nsem\nestação", (s.index[~no_teste][0], 2.75), ha="left", va="top",
                     xytext=(3, 0), textcoords="offset points", fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"], zorder=6)
     for k, dt in enumerate(atos):
         ax.axvline(dt, color=C["tinta"], lw=0.8, ls="--", zorder=3)
@@ -492,14 +508,14 @@ def fig_10_1(saida):
     ax.annotate("linhas tracejadas: os quatro atos de estiagem (decreto municipal, 2020–2025)", (0.0, 1.01), xycoords="axes fraction",
                 fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"], va="bottom")
     m = (s <= -1).groupby(s.index.year).sum()
-    for dentro_teste, alfa in ((m.index <= FIM_CHUVA, 1.0), (m.index > FIM_CHUVA, 0.3)):
+    for dentro_teste, alfa in ((m.index <= fim_chuva(), 1.0), (m.index > fim_chuva(), 0.3)):
         an.bar(pd.to_datetime([f"{a}-07-01" for a in m.index[dentro_teste]]), m.values[dentro_teste], width=300,
                color=C["destaque"], alpha=alfa, lw=0, zorder=2)
     # lote 122: menor p das tendências do SPI (3 escalas × 5 variáveis) no produto da janela por variável, 3 casas
-    arq_seca = P / f"clima_br-dwgd-tendencia-seca-spi_1962-{FIM_CHUVA}_anual.csv"
+    arq_seca = P / f"clima_br-dwgd-tendencia-seca-spi_1962-{fim_chuva()}_anual.csv"
     cons = pd.read_csv(arq_seca)
     cons = cons[cons.papel == "janela por variável"]
-    if not cons.periodo.str.endswith(str(FIM_CHUVA)).all():
+    if not cons.periodo.str.endswith(str(fim_chuva())).all():
         raise ValueError("SPI fora da janela da chuva")
     p_min = float(cons.mk_p.min())
     p_txt = E.num(p_min, 3)
@@ -513,13 +529,13 @@ def fig_10_1(saida):
     an.set_xlim(pd.Timestamp("1961-10-01"), pd.Timestamp("2026-03-01"))
     E.rodape(fig, f"Fonte: SPI-12 do projeto, chuva média municipal do {FONTE_DWGD}, calibração 1991–2020; atos: Prefeitura, DOE-RS e S2ID.\n"
                   f"Vermelho: SPI ≤ −1. Faixa de baixo: meses do ano com SPI-12 ≤ −1. Sem tendência detectável em nenhuma escala, "
-                  f"1962–{FIM_CHUVA} (menor p = {p_txt}).\n{NOTA_CHUVA}.")
+                  f"1962–{fim_chuva()} (menor p = {p_txt}).\n{nota_chuva()}.")
     return fig, {"produto": [arq, arq_d, arq_seca],
                  "fonte": "Índice de Precipitação Padronizado (McKee et al., 1993) sobre Xavier et al. (2022), BR-DWGD v3.2.4; atos de estiagem: Prefeitura de Uruguaiana, DOE-RS e MIDR/S2ID",
                  "ativos": "CA21 (livre); CA19 (livre); RD01 (livre)",
                  "registro": {"figura": "10.1", "rodada": "lote 83; janela de teste até 2024 no lote 91; janela por variável no lote 122",
                               "atos": [f"{d:%Y-%m-%d}" for d in atos],
-                              "menor_p_spi": p_min, "janela_teste_spi": f"1962-{FIM_CHUVA}", "janela_por_variavel": NOTA_CHUVA,
+                              "menor_p_spi": p_min, "janela_teste_spi": f"1962-{fim_chuva()}", "janela_por_variavel": nota_chuva(),
                               "substitui_arquivo": "fig_10-1_spi12 e fig_10-2_spi-decretos-estiagem (unidas)"}}
 
 
@@ -729,7 +745,7 @@ def fig_12_1(saida):
     # BR-DWGD: série principal (pixel urbano), como nos capítulos 2 e 11; o SPI (média municipal) entra só na lista "fora"
     t = t[~((t.recorte == "media_municipal") & t.grupo.isin(["clima", "calor", "chuva extrema"])) & t.sen.notna()]
     # lote 122: chuva extrema até o ano terminal da chuva (janela por variável), do produto próprio; temperatura e rio seguem
-    arq_ext = P / f"clima_br-dwgd-tendencia-chuva-extrema_1961-{FIM_CHUVA}_anual.csv"
+    arq_ext = P / f"clima_br-dwgd-tendencia-chuva-extrema_1961-{fim_chuva()}_anual.csv"
     ex = pd.read_csv(arq_ext)
     ex = ex[ex.recorte == "pixel_urbano"].rename(columns={"sen_por_decada": "sen"})
     t = pd.concat([t[t.grupo != "chuva extrema"], ex[t.columns.intersection(ex.columns)]], ignore_index=True)
@@ -763,7 +779,7 @@ def fig_12_1(saida):
     fig.legend(handles=leg, loc="lower center", ncol=4, fontsize=E.TAM_TEXTO - 2, bbox_to_anchor=(0.5, 0.12), frameon=False)
     fig.get_layout_engine().set(rect=(0, 0.165, 1, 0.835))  # lote 92: rodapé de três linhas; lote 122: quatro
     E.rodape(fig, f"Ponto: Sen; barra: IC 95 %; Mann-Kendall com empates, sem correção de autocorrelação.\n"
-                  f"Clima: BR-DWGD, pixel urbano; temperatura até {FIM_TEMP} e chuva até {FIM_CHUVA} (janela por variável).\n"
+                  f"Clima: BR-DWGD, pixel urbano; temperatura até {fim_temp()} e chuva até {fim_chuva()} (janela por variável).\n"
                   f"Rio: ANA 77150000, só os {rr['n_anos_completos']} anos completos ({rr['periodo_longo'].replace('-', '–')}): saem "
                   f"{' e '.join(rr['fora_por_cobertura_pct'])} (menos de 80 % dos dias) e {rr['ano_em_curso']} (em curso).\n"
                   f"Fora (outra unidade): {', '.join(fora)}. Tendências de uso do solo: capítulo 4.")
@@ -771,7 +787,7 @@ def fig_12_1(saida):
                  "ativos": "CA19 (livre); IN04 (livre)",
                  "registro": {"figura": "12.1", "rodada": "lote 87; rodapé da régua no lote 92; janela por variável no lote 122",
                               "paineis": [u for u, _ in PAINEIS_12_1],
-                              "janela_por_variavel": {"temperatura": FIM_TEMP, "chuva_e_chuva_extrema": FIM_CHUVA, "nota": NOTA_CHUVA},
+                              "janela_por_variavel": {"temperatura": fim_temp(), "chuva_e_chuva_extrema": fim_chuva(), "nota": nota_chuva()},
                               "regua_janela": {k: rr[k] for k in ("periodo_longo", "periodo_recente", "n_anos_completos",
                                                                    "fora_por_cobertura_pct", "sem_registro", "ano_em_curso")},
                               "unidades_fora_da_figura": fora,
