@@ -1,14 +1,17 @@
 {
   "produto": "enderecos-pontos_ibge-cnefe_2022_pontos_municipio.png",
-  "data_processamento": "2026-10-02T16:29:42+00:00",
+  "data_processamento": "2026-11-29T23:42:58+00:00",
   "status": "pendente de conferência",
   "ligado_ao_portal": false,
   "script": "scripts/processamento/dinamica_populacional_cnefe_mapas.py",
   "sem_simbolo_do_centro": true,
   "fonte": "IBGE — CNEFE Censo 2022 (espécie 1); malha de setores 2022; hidrografia BHO/ANA; malha viária OpenStreetMap (fundo)",
   "sem_marcadores_centro_medio": true,
-  "area_de_agua": "OpenStreetMap (data/raw/vetor/hidrografia-area-agua_osm_atual_vetorial.gpkg), só apresentação; outras águas pela regra c.AGUA_EXIBICAO (rodada 04)",
+  "area_de_agua": "OpenStreetMap (data/raw/vetor/hidrografia-area-agua_osm_atual_vetorial.gpkg), só apresentação; outras águas pela regra c.AGUA_EXIBICAO",
   "pontos_fora_do_git": "a camada de pontos fica em data/processed/ (ignorada); aqui só a imagem",
   "recorte": "município inteiro (inclui os pontos rurais)",
-  "tema": "pontos"
+  "tema": "pontos",
+  "forma_gravacao": "registrar_meta (arquivo escrito antes do .json)",
+  "tamanho_bytes": 492173,
+  "sha256": "f4594f5f22d70ebc4258f68e408f7f2e927ad8ce72ed62f1bed9f704c3577822"
 }

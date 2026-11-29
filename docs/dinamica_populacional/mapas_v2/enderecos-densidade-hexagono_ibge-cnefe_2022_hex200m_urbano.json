@@ -1,13 +1,13 @@
 {
   "produto": "enderecos-densidade-hexagono_ibge-cnefe_2022_hex200m_urbano.png",
-  "data_processamento": "2026-10-02T16:29:41+00:00",
+  "data_processamento": "2026-11-29T23:42:58+00:00",
   "status": "pendente de conferência",
   "ligado_ao_portal": false,
   "script": "scripts/processamento/dinamica_populacional_cnefe_mapas.py",
   "sem_simbolo_do_centro": true,
   "fonte": "IBGE — CNEFE Censo 2022 (espécie 1); malha de setores 2022; hidrografia BHO/ANA; malha viária OpenStreetMap (fundo)",
   "sem_marcadores_centro_medio": true,
-  "area_de_agua": "OpenStreetMap (data/raw/vetor/hidrografia-area-agua_osm_atual_vetorial.gpkg), só apresentação; outras águas pela regra c.AGUA_EXIBICAO (rodada 04)",
+  "area_de_agua": "OpenStreetMap (data/raw/vetor/hidrografia-area-agua_osm_atual_vetorial.gpkg), só apresentação; outras águas pela regra c.AGUA_EXIBICAO",
   "pontos_fora_do_git": "a camada de pontos fica em data/processed/ (ignorada); aqui só a imagem",
   "recorte": "área urbana da sede",
   "tema": "hexagono",
@@ -29,5 +29,8 @@
     "mais de 200"
   ],
   "hexagonos_ocupados": 2649,
-  "maximo_por_hexagono": 231
+  "maximo_por_hexagono": 231,
+  "forma_gravacao": "registrar_meta (arquivo escrito antes do .json)",
+  "tamanho_bytes": 314587,
+  "sha256": "07bb6ce83c4aad34b86b582d7b7130450a9c182cba12c081e462247a4f7c6e17"
 }

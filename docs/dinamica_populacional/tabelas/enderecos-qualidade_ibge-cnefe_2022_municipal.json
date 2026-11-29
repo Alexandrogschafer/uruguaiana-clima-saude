@@ -1,6 +1,6 @@
 {
   "produto": "enderecos-qualidade_ibge-cnefe_2022_municipal.csv",
-  "data_processamento": "2026-10-02T16:29:40+00:00",
+  "data_processamento": "2026-11-29T23:42:56+00:00",
   "codigo_ibge": "4322400",
   "crs": "EPSG:31981",
   "status": "pendente de conferência",
@@ -37,5 +37,8 @@
     "Urbana": 43555,
     "Rural": 3638
   },
-  "nota": "só contagens agregadas; nenhum endereço é publicado"
+  "nota": "só contagens agregadas; nenhum endereço é publicado",
+  "forma_gravacao": "registrar_meta (arquivo escrito antes do .json)",
+  "tamanho_bytes": 554,
+  "sha256": "062a1f6c309deff5b97071ef6875d625d7f0c29601ce6ea6fe8ab2aac3cbdefc"
 }

@@ -225,7 +225,7 @@ def salvar(fig, ax, nome, titulo, sub, hand, leg_tit, meta, nota="", leg_a4=None
     c.gravar_meta(caminho, status=c.STATUS_CONFERENCIA, ligado_ao_portal=False, script=SCRIPT, sem_simbolo_do_centro=True,
                   fonte="IBGE — CNEFE Censo 2022 (espécie 1); malha de setores 2022; hidrografia BHO/ANA; malha viária OpenStreetMap (fundo)",
                   sem_marcadores_centro_medio=True,
-                  area_de_agua="OpenStreetMap (data/raw/vetor/hidrografia-area-agua_osm_atual_vetorial.gpkg), só apresentação; outras águas pela regra c.AGUA_EXIBICAO (rodada 04)",
+                  area_de_agua="OpenStreetMap (data/raw/vetor/hidrografia-area-agua_osm_atual_vetorial.gpkg), só apresentação; outras águas pela regra c.AGUA_EXIBICAO",
                   pontos_fora_do_git="a camada de pontos fica em data/processed/ (ignorada); aqui só a imagem", **meta)
     return caminho
 

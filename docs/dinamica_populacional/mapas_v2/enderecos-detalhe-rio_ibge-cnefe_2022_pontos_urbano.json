@@ -1,13 +1,13 @@
 {
   "produto": "enderecos-detalhe-rio_ibge-cnefe_2022_pontos_urbano.png",
-  "data_processamento": "2026-10-02T16:29:46+00:00",
+  "data_processamento": "2026-11-29T23:43:01+00:00",
   "status": "pendente de conferência",
   "ligado_ao_portal": false,
   "script": "scripts/processamento/dinamica_populacional_cnefe_mapas.py",
   "sem_simbolo_do_centro": true,
   "fonte": "IBGE — CNEFE Censo 2022 (espécie 1); malha de setores 2022; hidrografia BHO/ANA; malha viária OpenStreetMap (fundo)",
   "sem_marcadores_centro_medio": true,
-  "area_de_agua": "OpenStreetMap (data/raw/vetor/hidrografia-area-agua_osm_atual_vetorial.gpkg), só apresentação; outras águas pela regra c.AGUA_EXIBICAO (rodada 04)",
+  "area_de_agua": "OpenStreetMap (data/raw/vetor/hidrografia-area-agua_osm_atual_vetorial.gpkg), só apresentação; outras águas pela regra c.AGUA_EXIBICAO",
   "pontos_fora_do_git": "a camada de pontos fica em data/processed/ (ignorada); aqui só a imagem",
   "recorte": "rio",
   "tema": "detalhe",
@@ -31,5 +31,8 @@
   "enderecos_urbanos_ate_300m_da_margem": 1179,
   "enderecos_urbanos_ate_500m_da_margem": 2507,
   "enderecos_dentro_de_qualquer_area_de_agua": 6,
-  "enderecos_dentro_do_rio_principal": 0
+  "enderecos_dentro_do_rio_principal": 0,
+  "forma_gravacao": "registrar_meta (arquivo escrito antes do .json)",
+  "tamanho_bytes": 328699,
+  "sha256": "a0e73bb134b6c3ad67b3ec3e40bfa3f796d03b4e4fbff2a22fe5f8acdd38b917"
 }

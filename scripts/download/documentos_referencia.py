@@ -565,7 +565,7 @@ def main() -> None:
         try:
             saida += processar(e, rede, locais, sha_de, anteriores.get(e["id"], []))
         except SystemExit:
-            saida.append(linha(e, situacao="sem arquivo aberto", observacao="rodada parada no limite de 3 GB"))
+            saida.append(linha(e, situacao="sem arquivo aberto", observacao="coleta parada no limite de 3 GB"))
             raise
         finally:
             a.manifesto.parent.mkdir(parents=True, exist_ok=True)
