@@ -244,8 +244,6 @@ const CAMPOS_LEGIVEIS = {
   },
   pocosSiagas: {
     codigo_poco: "Código do poço (SIAGAS)",
-    nome_poco: "Nome/identificação",
-    local_poco: "Local",
     profundidade_m: "Profundidade (m)",
     nivel_estatico_m: "Nível estático (m)",
     nivel_dinamico_m: "Nível dinâmico (m)",
@@ -324,7 +322,8 @@ const CAMPO_TITULO = {
   geomorfologia: (p) => limparRotuloClasse(p.legenda),
   pedologia: (p) => limparRotuloClasse(p.legenda),
   vegetacao: (p) => limparRotuloClasse(p.legenda),
-  pocosSiagas: (p) => p.nome_poco || `Poço ${p.codigo_poco ?? ""}`.trim() || "Poço SIAGAS",
+  // nome e local do poço não são publicados (rodada A58): o título é o código do cadastro
+  pocosSiagas: (p) => (p.codigo_poco != null ? `Poço SIAGAS ${p.codigo_poco}` : "Poço SIAGAS"),
   appHidrica: (p) => (p.curso_dagua === "rio_uruguai" ? "APP — Rio Uruguai" : "APP — rede de drenagem local"),
 };
 
@@ -382,6 +381,8 @@ function formatarValor(chave, valor) {
     return valor === "rio_uruguai" ? "Rio Uruguai (faixa de 200m)" : "Rede de drenagem local (faixa de 30m)";
   }
   if (valor === null || valor === undefined || valor === "") return null;
+  // código de cadastro é identificador, não quantidade: sem separador de milhar (consulta direta no SIAGAS)
+  if (chave === "codigo_poco") return String(valor);
   if (typeof valor === "number") {
     if (Number.isNaN(valor)) return null;
     const texto = valor.toLocaleString("pt-BR", { maximumFractionDigits: 2 });

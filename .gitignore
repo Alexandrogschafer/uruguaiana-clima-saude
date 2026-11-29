@@ -17,3 +17,6 @@ cache/
 
 # JSONs órfãos dos painéis (sem gerador), movidos por gerar_todos.py --limpar
 data/paineis/_orfaos/
+
+# cópias de produto/.json cuja conferência foi invalidada por regeração (scripts/utils/conferencia.py, lote 104): fora do versionamento
+_anteriores_conferencia/
