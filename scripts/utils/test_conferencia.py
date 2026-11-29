@@ -352,6 +352,30 @@ with tempfile.TemporaryDirectory() as d:
         cf.editar_nota(jj, "nota_verificacao", "y", motivo=" "); ok("12 recusa motivo vazio", False)
     except ValueError:
         ok("12 recusa motivo vazio", True)
+# 13) lote 129: PNG diferente é descrito (pixels, diferença máxima, caixa), sem mudar o critério
+with tempfile.TemporaryDirectory() as d:
+    import numpy as np
+    from PIL import Image
+    d = Path(d); base = np.full((40, 60, 4), 255, dtype=np.uint8)
+    def png(arr): return lambda p: Image.fromarray(arr, "RGBA").save(p, format="PNG")
+    fig = d / "fig.png"
+    cf.gravar_produto(fig, png(base), dict(meta))
+    mj = J(d / "fig.json"); mj.update(CONF); (d / "fig.json").write_text(json.dumps(mj), encoding="utf-8")
+    um = base.copy(); um[10, 20, 1] = 254; um[12, 25, :3] = 254  # 2 pixels, 1 unidade
+    r = cf.gravar_produto(fig, png(um), dict(meta))
+    ci = J(d / "fig.json").get("conferencia_invalidada", {})
+    ok("13 PNG 1 LSB em 2 pixels: continua 'diferente' (critério inalterado)", r == "diferente", r)
+    ok("13 comparação descreve pixels, máximo e caixa",
+       "2 de 2400 pixels" in ci.get("comparacao", "") and "[1, 1, 1, 0]" in ci.get("comparacao", "") and "x 20–25, y 10–12" in ci.get("comparacao", ""),
+       ci.get("comparacao"))
+    c = cf.comparar_figura(fig, list((d / cf.PASTA_ANTERIORES).glob("fig*.png"))[0])
+    ok("13 comparar_figura: não idêntico, com diferença em pixels",
+       c["identico"] is False and c["diferenca_png"]["pixels_diferentes"] == 2 and c["diferenca_png"]["diferenca_maxima_por_canal"] == [1, 1, 1, 0], c)
+    outro = d / "outro.png"; png(np.full((41, 60, 4), 255, dtype=np.uint8))(outro)
+    dif = cf.diferenca_png(outro, fig)
+    ok("13 tamanho diferente é registrado como tal", dif["mesmo_tamanho"] is False and "tamanho diferente" in cf.descrever_diferenca_png(dif), dif)
+    igual = d / "igual.png"; png(um)(igual)
+    ok("13 comparar_figura idêntica: sem campo de diferença", cf.comparar_figura(igual, fig)["identico"] and "diferenca_png" not in cf.comparar_figura(igual, fig))
 falhas = [n for n, c, _ in R if not c]
 print(f"\n{len(R) - len(falhas)}/{len(R)} verificações ok" + (f"; falhas: {falhas}" if falhas else ""))
 sys.exit(1 if falhas else 0)

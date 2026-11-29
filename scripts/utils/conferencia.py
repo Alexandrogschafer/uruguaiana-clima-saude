@@ -398,7 +398,62 @@ def _comparar(novo: Path, anterior_arq: Path, anterior_meta: dict) -> tuple[bool
             # registrar_meta: o anterior já foi sobrescrito; vale o conteúdo e a estrutura registrados no .json
             if sha256_conteudo_gpkg(novo) == anterior_meta["sha256_conteudo"]:
                 return True, como_gpkg, ref, sha_novo
-    return False, "sha256 dos bytes" + (" e conteúdo do GeoPackage" if novo.suffix.lower() == ".gpkg" else ""), ref, sha_novo
+    como = "sha256 dos bytes" + (" e conteúdo do GeoPackage" if novo.suffix.lower() == ".gpkg" else "")
+    if novo.suffix.lower() == ".png":
+        # lote 129: PNG diferente é descrito (quantos pixels, quanto, onde), não só reprovado; o critério não muda
+        como += "; " + (descrever_diferenca_png(diferenca_png(novo, anterior_arq)) if disco is not None
+                        else "diferença em pixels não medida (o PNG de referência não está mais em disco)")
+    return False, como, ref, sha_novo
+
+
+def diferenca_png(novo: Path, referencia: Path) -> dict:
+    """Diferença pixel a pixel entre dois PNG (lote 129), em RGBA de 8 bits.
+
+    Devolve tamanho de cada um em pixels; se iguais, o número de pixels com algum canal diferente, a
+    diferença máxima por canal (R, G, B, A) e a caixa envolvente (x0, y0, x1, y1, inclusiva). Só informa:
+    não aprova nem reprova. Tamanho diferente é registrado como tal (mudaria a paginação do livro)."""
+    import numpy as np
+    from PIL import Image
+    with Image.open(novo) as a_img, Image.open(referencia) as b_img:
+        a = np.asarray(a_img.convert("RGBA"), dtype=np.int16)
+        b = np.asarray(b_img.convert("RGBA"), dtype=np.int16)
+    out = {"tamanho_novo_px": [int(a.shape[1]), int(a.shape[0])], "tamanho_referencia_px": [int(b.shape[1]), int(b.shape[0])]}
+    if a.shape != b.shape:
+        out["mesmo_tamanho"] = False
+        return out
+    d = np.abs(a - b)
+    mascara = d.max(axis=2) > 0
+    ys, xs = np.nonzero(mascara)
+    out.update(mesmo_tamanho=True, pixels_diferentes=int(mascara.sum()), pixels_total=int(mascara.size),
+               diferenca_maxima_por_canal=[int(v) for v in d.reshape(-1, 4).max(axis=0)],
+               caixa_envolvente=[int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())] if len(xs) else None)
+    return out
+
+
+def descrever_diferenca_png(dif: dict) -> str:
+    """Frase curta para mensagem de erro e para o campo de invalidação (lote 129)."""
+    if not dif.get("mesmo_tamanho"):
+        return (f"PNG com tamanho diferente: {dif['tamanho_novo_px'][0]}x{dif['tamanho_novo_px'][1]} px "
+                f"contra {dif['tamanho_referencia_px'][0]}x{dif['tamanho_referencia_px'][1]} px da referência")
+    if not dif["pixels_diferentes"]:
+        return "PNG com os mesmos pixels (os bytes diferem só na codificação ou nos metadados)"
+    x0, y0, x1, y1 = dif["caixa_envolvente"]
+    return (f"PNG difere em {dif['pixels_diferentes']} de {dif['pixels_total']} pixels; diferença máxima por canal "
+            f"(R, G, B, A) {dif['diferenca_maxima_por_canal']}; caixa envolvente x {x0}–{x1}, y {y0}–{y1}")
+
+
+def comparar_figura(novo: Path, referencia: Path) -> dict:
+    """Figura regerada contra a do livro (lote 129): sha256 dos dois e, para PNG diferente, a diferença em pixels.
+
+    O critério continua o do cabeçalho (sha256 idêntico); "identico" é só isso. O resto informa o tamanho
+    do desvio, que no lote 118 faltou e deixou um desvio intermitente arquivado como troca única."""
+    novo, referencia = Path(novo), Path(referencia)
+    out = {"arquivo": novo.name, "sha256_novo": sha256(novo), "sha256_referencia": sha256(referencia)}
+    out["identico"] = out["sha256_novo"] == out["sha256_referencia"]
+    if not out["identico"] and novo.suffix.lower() == ".png":
+        out["diferenca_png"] = diferenca_png(novo, referencia)
+        out["descricao"] = descrever_diferenca_png(out["diferenca_png"])
+    return out
 
 
 def _decidir(caminho: Path, novo_arq: Path, meta: dict, destino_json: Path, indent: int, anterior_guardavel: bool) -> str:
