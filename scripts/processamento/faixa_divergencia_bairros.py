@@ -1,8 +1,9 @@
 """Faixa de divergência entre a malha de bairros do IBGE (Censo 2022) e a da Prefeitura (mapa da cidade, 2017):
 localização, entorno, endereços expostos e mapa de apoio para a decisão no terreno (rodada A34).
 
-USO INTERNO. A malha da Prefeitura foi extraída de PDF sem autorização da fonte (ativo TB35, "bloqueada"): os
-produtos e o PNG deste roteiro servem só à conferência; não vão ao portal, aos painéis nem ao livro. O PNG não
+USO INTERNO. A malha da Prefeitura foi vetorizada do PDF do mapa da cidade (jan. 2017) e aguarda autorização da
+Prefeitura para uso público (ativo TB35, "bloqueada"): os produtos e o PNG deste roteiro servem só à conferência;
+não vão ao portal, aos painéis nem ao livro. O PNG não
 mostra ponto de endereço.
 
 1. Isola os pedaços em que o bairro do IBGE é --bairro-ibge e o da Prefeitura é --bairro-prefeitura, com a mesma
@@ -57,8 +58,9 @@ ARQ_EDIF = P / "edificacoes" / "edificacoes_overture-2026-09-23.1_2026_vetorial.
 COTAS = bx.COTAS
 COTAS_FIGURA = (833, 952)
 RUMOS = bx.RUMOS
-USO = ("USO INTERNO: depende da malha de bairros extraída do mapa da cidade da Prefeitura (PDF, janeiro de 2017) sem "
-       "autorização da fonte (ativo TB35, bloqueada). Não vai ao portal, aos painéis nem a figura do livro até a autorização.")
+USO = ("USO INTERNO: depende da malha de bairros vetorizada do PDF do mapa da cidade da Prefeitura (janeiro de 2017), que "
+       "aguarda autorização da Prefeitura para uso público (ativo TB35, bloqueada). Não vai ao portal, aos painéis nem a "
+       "figura do livro até a autorização.")
 
 
 def slug(t: str) -> str:
@@ -283,7 +285,7 @@ def figura(arq: Path, d, ibge, pref, manchas, logr: pd.DataFrame, bi: str, bp: s
           Patch(facecolor=C["azul"], alpha=0.22, lw=0, label="mancha do SGB, cota de 833 cm"),
           Patch(facecolor=C["primaria"], alpha=0.14, lw=0, label="mancha do SGB, cota de 952 cm\n(acumulada)")]
     lg.legend(handles=h_, loc="upper left", fontsize=E.TAM_TEXTO - 1, frameon=False, handlelength=2.2, labelspacing=0.9)
-    lg.text(0.0, 0.30, "USO INTERNO — apoio à conferência no terreno.\nA malha da Prefeitura foi extraída de PDF\nsem autorização (ativo TB35, bloqueada):\n"
+    lg.text(0.0, 0.30, "USO INTERNO — apoio à conferência no terreno.\nA malha da Prefeitura, vetorizada do PDF,\naguarda autorização (ativo TB35, bloqueada):\n"
             "não usar no livro, no portal nem nos painéis.", fontsize=E.TAM_TEXTO - 1.5, color=C["destaque"], fontweight="bold", va="top")
     nota = "Sem pontos de endereço."
     if fora:

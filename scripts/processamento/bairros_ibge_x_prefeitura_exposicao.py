@@ -1,8 +1,9 @@
 """Malha de bairros do IBGE (Censo 2022) × malha extraída do mapa da cidade da Prefeitura (2017): correspondência e
 efeito na exposição por bairro (rodada A27).
 
-USO INTERNO. A malha da Prefeitura foi extraída de PDF, sem autorização da fonte (ativo TB35, "bloqueada"): os
-produtos deste script não vão ao portal, aos painéis nem a figuras do livro até que a Prefeitura autorize.
+USO INTERNO. A malha da Prefeitura foi vetorizada do PDF do mapa da cidade (jan. 2017) e aguarda autorização da
+Prefeitura para uso público (ativo TB35, "bloqueada"): os produtos deste script não vão ao portal, aos painéis nem a
+figuras do livro até que a Prefeitura autorize.
 
 1. Correspondência: interseção das duas malhas; cada pedaço contínuo em que o bairro do IBGE e o da Prefeitura têm
    nomes diferentes é uma área de divergência (nome em cada malha, área, posição na cidade). Pedaços abaixo de
@@ -49,8 +50,9 @@ SEM_BAIRRO_SETOR = "(sem bairro — setor rural)"
 FORA_IBGE = "(fora da malha do IBGE)"
 FORA_PREF = "(fora da malha da Prefeitura)"
 NAO_ATRIB = "(área sem bairro no mapa da Prefeitura: linha de tiro ou aduana)"
-USO = ("USO INTERNO: depende da malha de bairros extraída do mapa da cidade da Prefeitura (PDF, janeiro de 2017) sem "
-       "autorização da fonte (ativo TB35, bloqueada). Não vai ao portal, aos painéis nem a figura do livro até a autorização.")
+USO = ("USO INTERNO: depende da malha de bairros vetorizada do PDF do mapa da cidade da Prefeitura (janeiro de 2017), que "
+       "aguarda autorização da Prefeitura para uso público (ativo TB35, bloqueada). Não vai ao portal, aos painéis nem a "
+       "figura do livro até a autorização.")
 # Divisas testadas contra a Lei nº 2.889/1999 (relatório "bairros_32_ibge_x_prefeitura_x_lei", 2026-10-05; transcrição)
 DIVISAS_LEI = {
     frozenset({"Salso de Baixo", "União das Vilas"}): "1: IBGE segue a lei; Prefeitura não",
@@ -217,7 +219,7 @@ def main() -> None:
                         "IN10": "bairros expostos por cota (depende de conferência no QGIS)",
                         "IN34": "registro destes produtos em config/paineis_ativos.csv (bloqueada, uso interno)"},
              "fontes": ["IBGE — Malha de Bairros do Censo 2022 (data/processed/bairros/bairros_ibge_2022_vetorial.gpkg)",
-                        f"Prefeitura de Uruguaiana — mapa da cidade, jan. 2017, bairros extraídos de PDF ({a.malha_prefeitura.name}); NÃO OFICIAL, sem autorização",
+                        f"Prefeitura de Uruguaiana — mapa da cidade, jan. 2017, bairros vetorizados do PDF ({a.malha_prefeitura.name}); NÃO OFICIAL; aguarda autorização da Prefeitura para uso público",
                         "IBGE — CNEFE e agregados por setor do Censo 2022; SGB — manchas por cota (camada de pontos do estudo por endereços)"],
              "fora_do_git": "data/processed/ é ignorado; não publicar"}
     arq = SAIDA / f"{NOME_CORR}.csv"
