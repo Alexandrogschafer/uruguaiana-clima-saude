@@ -1,0 +1,11 @@
+# Trava pré-commit: caminhos ISENTOS das formas CONTEXTUAIS de
+# config/padroes_proibidos_formas.txt (lote 125). Um caminho exato por linha,
+# relativo à raiz do repositório.
+#
+# São os arquivos que existem para listar obra de terceiros (referências
+# bibliográficas, procedência de método). Neles as formas DURAS e os literais
+# locais continuam valendo integralmente. Os documentos do livro não são
+# versionados; se um arquivo de referências do livro entrar no git, acrescentá-lo aqui.
+data/catalogo_fontes.csv
+docs/documentos/lista_de_fontes.csv
+docs/documentos/manifesto_documentos.csv

@@ -1,27 +1,43 @@
 #!/bin/sh
-# Instala a trava pré-commit neste clone (idempotente: só copia se mudou).
-# Também cria, se faltar, o arquivo LOCAL de padrões proibidos, vazio — os
-# termos são preenchidos à mão e nunca entram em arquivo versionado.
+# Instala a trava pré-commit neste clone (idempotente; lote 125).
+#
+# O gancho instalado em .git/hooks/ é só um repasse para o roteiro VERSIONADO
+# scripts/git_hooks/pre-commit: mudança na trava vale no próximo commit, sem
+# reinstalar. As listas lidas pela trava:
+#   config/padroes_proibidos_formas.txt     formas (versionado)
+#   config/padroes_proibidos_isencoes.txt   isenções das formas contextuais (versionado)
+#   .git/info/padroes_proibidos_literais.txt  literais sensíveis (LOCAL, fora do git)
+# O instalador NÃO cria o arquivo de literais: arquivo vazio pareceria lista
+# presente, e o apêndice do livro tem de falhar quando a lista falta.
 set -eu
-raiz=$(git rev-parse --show-toplevel)
-origem="$raiz/scripts/git_hooks/pre-commit"
 destino=$(git rev-parse --git-path hooks/pre-commit)
-padroes=$(git rev-parse --git-path info/padroes_proibidos.txt)
+literais=$(git rev-parse --git-path info/padroes_proibidos_literais.txt)
+marca="# repasse da trava pré-commit versionada"
 
-if [ -f "$destino" ] && cmp -s "$origem" "$destino"; then
-  echo "hook já instalado e atualizado: $destino"
+repasse=$(cat <<'FIM'
+#!/bin/sh
+# repasse da trava pré-commit versionada (scripts/git_hooks/instalar.sh)
+raiz=$(git rev-parse --show-toplevel) || exit 1
+exec python3 "$raiz/scripts/git_hooks/pre-commit" "$@"
+FIM
+)
+
+if [ -f "$destino" ] && grep -q "$marca" "$destino"; then
+  echo "repasse já instalado: $destino"
 else
-  if [ -f "$destino" ] && ! grep -q "Trava pré-commit" "$destino"; then
+  if [ -f "$destino" ]; then
     cp "$destino" "$destino.anterior"
-    echo "hook anterior guardado em $destino.anterior"
+    echo "gancho anterior guardado em $destino.anterior"
   fi
-  cp "$origem" "$destino"
+  printf '%s\n' "$repasse" > "$destino"
   chmod +x "$destino"
-  echo "hook instalado: $destino"
+  echo "repasse instalado: $destino"
 fi
 
-if [ ! -f "$padroes" ]; then
-  mkdir -p "$(dirname "$padroes")"
-  printf '%s\n' "# um regex por linha, insensível a maiúsculas; linhas com # são ignoradas" > "$padroes"
-  echo "criado $padroes (vazio): preencha os termos à mão"
+if [ -s "$literais" ]; then
+  echo "camada de literais presente (conteúdo não exibido)"
+else
+  echo "AVISO: camada de literais ausente ($literais)."
+  echo "  A trava segue só com as formas; o apêndice do livro vai recusar rodar."
+  echo "  Preencha à mão, um regex por linha (ver scripts/git_hooks/README_hooks.md)."
 fi

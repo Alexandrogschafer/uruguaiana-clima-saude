@@ -1,20 +1,31 @@
 #!/usr/bin/env python3
-"""Trava pré-commit: bloqueia dado pessoal, caminho local e arquivo pesado.
+"""Trava pré-commit: bloqueia dado pessoal, caminho local, credencial, arquivo
+pesado e conteúdo proibido do repositório público.
 
 Examina só os arquivos em stage (conteúdo do índice, não da cópia de
 trabalho). Regras:
   a) caminho em data/campo/ ou data/auditoria_cnes/;
-  b) texto com caminho local de usuário (pasta pessoal do Linux/WSL ou do Windows);
+  b) FORMAS de config/padroes_proibidos_formas.txt (versionado), no conteúdo de
+     qualquer arquivo de texto:
+       duro        caminho local, credencial — sem isenção possível;
+       contextual  frase de processo editorial — barra em todo lugar, menos nos
+                   caminhos de config/padroes_proibidos_isencoes.txt (listas de
+                   obra de terceiros); também vale no caminho do arquivo;
   c) texto com padrão de CPF; em CSV/GeoJSON, telefone com DDD 53;
   d) PDF, .qgz, .gpkg, .shp, .tif/.tiff, .zip (salvo EXCECOES_BINARIOS);
   e) arquivo > 5 MB (salvo EXCECOES_GRANDES);
-  f) padrões locais de .git/info/padroes_proibidos.txt (fora do git; um regex
-     por linha, insensível a maiúsculas), no caminho e no texto.
+  f) LITERAIS da camada local .git/info/padroes_proibidos_literais.txt (fora do
+     git), no caminho e no conteúdo, duros, sem isenção.
 
-A mensagem diz o arquivo e a regra, nunca o trecho encontrado.
+Sem o arquivo de literais (clone de terceiro, por exemplo), a trava AVISA em
+destaque e segue com as demais regras: falhar aberto aqui só perde uma
+checagem. (O apêndice do livro faz o contrário, de propósito: ver
+scripts/utils/padroes_proibidos.py.)
+
+A mensagem diz o arquivo e a regra, nunca o trecho encontrado nem o literal.
 Contorno consciente: git commit --no-verify (ver scripts/git_hooks/README_hooks.md).
 
-Modos extras, para conferência (não bloqueiam nada, só relatam):
+Modos extras, para conferência (relatam; saem com 1 se houver achado):
   pre-commit --commit <sha>   arquivos adicionados/alterados por um commit
   pre-commit --todos          todos os arquivos rastreados no HEAD
 """
@@ -23,6 +34,12 @@ import io
 import re
 import subprocess
 import sys
+from pathlib import Path
+
+RAIZ = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True,
+                           capture_output=True, text=True).stdout.strip())
+sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
+import padroes_proibidos as pp  # noqa: E402
 
 # exceções por caminho exato, tiradas do `git ls-files` em 2026-10-21:
 # nenhum PDF/.qgz/.gpkg/.shp/.tif/.zip e nenhum arquivo > 5 MB rastreado
@@ -35,9 +52,6 @@ EXT_BINARIAS = (".pdf", ".qgz", ".gpkg", ".shp", ".tif", ".tiff", ".zip")
 EXT_TEXTO = (".py", ".js", ".html", ".md", ".csv", ".json", ".yml", ".txt", ".geojson")
 EXT_DADOS = (".csv", ".geojson")
 
-RE_CAMINHO_USUARIO = re.compile(
-    r"/mnt/[a-z]/Users/|[A-Za-z]:(\\+|/)Users(\\+|/)|/home/[^/\s\"'`]+/", re.IGNORECASE
-)
 RE_CPF = re.compile(r"(?<![\d.])\d{3}\.\d{3}\.\d{3}-\d{2}(?!\d)")
 # telefone formatado com DDD 53: exige parênteses no DDD ou separador entre as
 # duas metades do número, e não aceita dígito, ponto ou sinal antes do 53 —
@@ -56,14 +70,18 @@ def git(*args, binario=False):
     return saida if binario else saida.decode("utf-8", "replace")
 
 
-def padroes_locais():
-    caminho = git("rev-parse", "--git-path", "info/padroes_proibidos.txt").strip()
-    try:
-        with open(caminho, encoding="utf-8") as f:
-            linhas = [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
-    except FileNotFoundError:
-        return []
-    return [re.compile(l, re.IGNORECASE) for l in linhas]
+def carregar():
+    """Formas (obrigatórias), isenções e literais (opcionais na trava)."""
+    formas = pp.carregar_formas(RAIZ)
+    isencoes = pp.carregar_isencoes(RAIZ)
+    literais = pp.carregar_literais(RAIZ, obrigatorio=False)
+    if not literais:
+        barra = "!" * 72
+        print(f"{barra}\npre-commit: AVISO — camada de LITERAIS locais NÃO está presente neste clone\n"
+              f"  ({pp.NOME_LITERAIS} dentro de .git/ ausente ou vazio).\n"
+              "  Seguem só as checagens de formas, CPF/telefone, tipo e tamanho.\n"
+              f"  Ver scripts/git_hooks/README_hooks.md.\n{barra}", file=sys.stderr)
+    return formas, isencoes, literais
 
 
 def telefone_em_dados(caminho, texto):
@@ -89,10 +107,11 @@ def telefone_em_dados(caminho, texto):
     return False
 
 
-def examinar(caminho, ler_conteudo, tamanho, padroes):
+def examinar(caminho, ler_conteudo, tamanho, formas, isencoes, literais):
     """Devolve a lista de regras violadas pelo arquivo (sem o trecho)."""
     regras = []
     baixo = caminho.lower()
+    isento = caminho in isencoes
     if baixo.startswith(PASTAS_PROIBIDAS):
         regras.append("a) pasta de dado pessoal (campo/auditoria)")
     if baixo.endswith(EXT_BINARIAS) and caminho not in EXCECOES_BINARIOS:
@@ -101,22 +120,24 @@ def examinar(caminho, ler_conteudo, tamanho, padroes):
         regras.append("e) arquivo maior que 5 MB")
     # no caminho, _ - . / viram espaço, para \b do padrão valer em nome_de_arquivo
     caminho_palavras = re.sub(r"[_\-./]", " ", caminho)
-    if any(p.search(caminho_palavras) for p in padroes):
-        regras.append("f) padrão proibido local no caminho")
+    if pp.violacoes(caminho_palavras, literais):
+        regras.append("f) literal local no caminho")
+    for r in pp.violacoes(caminho_palavras, [p for p in formas if p.severidade == "contextual"], isento):
+        regras.append(f"b) forma contextual no caminho ({r})")
 
     conteudo = ler_conteudo()
     if b"\0" in conteudo[:8000]:
         return regras  # binário: sem regra de texto
     texto = conteudo.decode("utf-8", "replace")
+    for r in pp.violacoes(texto, formas, isento):
+        regras.append(f"b) forma proibida no conteúdo ({r})")
     if baixo.endswith(EXT_TEXTO):
-        if RE_CAMINHO_USUARIO.search(texto):
-            regras.append("b) caminho local de usuário")
         if RE_CPF.search(texto):
             regras.append("c) padrão de CPF")
         if baixo.endswith(EXT_DADOS) and telefone_em_dados(caminho, texto):
             regras.append("c) telefone com DDD 53 em dado")
-    if any(p.search(texto) for p in padroes):
-        regras.append("f) padrão proibido local no conteúdo")
+    for r in pp.violacoes(texto, literais):
+        regras.append(f"f) {r} no conteúdo")
     return regras
 
 
@@ -134,7 +155,7 @@ def alvos_revisao(rev, nomes):
 
 
 def main(argv):
-    padroes = padroes_locais()
+    formas, isencoes, literais = carregar()
     if len(argv) >= 2 and argv[0] == "--commit":
         rev = argv[1]
         nomes = git("diff-tree", "--no-commit-id", "-r", "--root", "--name-only", "-z",
@@ -147,7 +168,7 @@ def main(argv):
 
     bloqueios = 0
     for nome, ler, tamanho in alvos:
-        for regra in examinar(nome, ler, tamanho, padroes):
+        for regra in examinar(nome, ler, tamanho, formas, isencoes, literais):
             print(f"pre-commit: BLOQUEADO {nome} — regra {regra}", file=sys.stderr)
             bloqueios += 1
     if bloqueios:

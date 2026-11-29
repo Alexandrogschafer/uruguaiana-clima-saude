@@ -1,0 +1,52 @@
+# Trava pré-commit, camada B: FORMAS proibidas (versionada; lote 125).
+#
+# São formas inócuas em si mesmas e por isso podem ficar no repositório. Os
+# literais sensíveis (camada A) ficam fora do git, em
+# .git/info/padroes_proibidos_literais.txt, e nunca entram aqui.
+#
+# Formato: severidade <TAB> rótulo <TAB> regex (sem distinguir maiúsculas).
+#   duro        barra sempre, em qualquer arquivo, sem isenção possível;
+#   contextual  barra em todo lugar, menos nos caminhos de
+#               config/padroes_proibidos_isencoes.txt (arquivos que existem
+#               para listar obra de terceiros).
+#
+# Cada regex está escrito de modo a não casar com o próprio texto (letra entre
+# colchetes, como [e] ou [s]): assim este arquivo passa pela própria trava.
+# Vocabulário solto (artigo, periódico, Journal, Revista) NÃO é bloqueado: o
+# risco é a frase de processo editorial, não a palavra.
+
+# --- caminho local (duro)
+duro	caminho-pasta-pessoal-linux	/hom[e]/[^/\s"'`]+/
+duro	caminho-pasta-pessoal-mac	(?-i:/User[s]/[^/\s"'`]+)
+duro	caminho-pasta-pessoal-windows	[A-Za-z]:(\\+|/)User[s](\\+|/)
+duro	caminho-pasta-pessoal-wsl	/mnt/[a-z]/User[s]/
+duro	caminho-til-usuario	(?<![\w/~])~[a-z][\w.-]*/
+duro	caminho-til-nome	(?<![\w/~])~/(?!\.)[A-Za-z]
+
+# --- credencial (duro): atribuição com valor, chave privada, formatos conhecidos
+# Na atribuição, o valor tem de ter forma de segredo (16+ caracteres, sem começar
+# por - ou #): assim token de design ("token": "--cor-1") não casa.
+duro	credencial-atribuicao	(api[_-]?key|access[_-]?key|secret[_-]?key|client[_-]?secret|private[_-]?key|token|passwor[d]|\bpwd)["']?\s*[:=]\s*["'](?![-#])[A-Za-z0-9_./+=-]{16,}["']
+duro	credencial-senha	\bsenh[a]\s*[:=]\s*\S
+duro	credencial-chave-privada	-----BEGIN [A-Z ]*PRIVATE KE[Y]-----
+duro	credencial-aws	\bAKI[A][0-9A-Z]{16}\b
+duro	credencial-github	\bgh[pousr]_[A-Za-z0-9]{36,}
+duro	credencial-google	\bAIz[a][0-9A-Za-z_-]{35}
+duro	credencial-sk	\bs[k]-[A-Za-z0-9_-]{20,}
+duro	credencial-slack	\bxox[baprs]-[A-Za-z0-9-]{10,}
+
+# --- processo editorial (contextual)
+# "em revisão" só conta em contexto editorial: solto, casa com revisão de
+# figura ou de produto (ex.: "versão preliminar, ainda em revisão visual").
+contextual	processo-submet	\bsubmetid[oa]s?\b
+contextual	processo-submis	\bsubmis[s](ão|ao|ões|oes)\b
+contextual	processo-parecer-revisor	\bparecer(es)?\s+d[oa]s?\s+revisor
+contextual	processo-revisor-n	\brevisor(a|es)?\s*(#|n\.?º|nº|n°)?\s*[0-9]\b
+contextual	processo-em-revisao	\bem\s+revis(ão|ao)\s+(por\s+pares|editorial|n[oa]\s+(revista|peri[oó]dico|journal))|\b(artigo|manuscrit[o]|trabalho|texto|paper)s?\s+(está\s+|esta\s+|segue\s+|ainda\s+)?em\s+revis(ão|ao)\b
+contextual	processo-carta-editor	\bcarta\s+(ao|à)\s+editor
+contextual	processo-manuscr	\bmanuscrit[o]s?\b
+contextual	processo-submit-en	\bsubmitte[d]\b
+contextual	processo-under-review	\bunder\s+revie[w]\b
+contextual	processo-reviewer-n	\breviewer\s*#?\s*[0-9]\b
+contextual	processo-cover-letter	\bcover\s+lette[r]\b
+contextual	processo-manuscr-en	\bmanuscrip[t]s?\b

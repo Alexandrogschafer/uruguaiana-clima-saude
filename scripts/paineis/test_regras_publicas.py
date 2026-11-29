@@ -3,10 +3,10 @@ Teste das regras de publicação do repositório público, sobre data/paineis/,
 dashboards/, css/, js/, index.html (página inicial) e mapa.html (o mapa, até a rodada A2 em index.html).
 
 Regras:
-    a) termos proibidos: regex lidos do arquivo local .git/info/padroes_proibidos.txt
-       (fora do git; os termos nunca são escritos aqui). Sem o arquivo, o teste
-       falha com "lista local ausente", em vez de passar sem varrer;
-    b) caminho local de usuário (padrão importado da trava pré-commit);
+    a) termos proibidos (lote 125): literais da camada local .git/info/padroes_proibidos_literais.txt
+       (fora do git; os termos nunca são escritos aqui) e formas de config/padroes_proibidos_formas.txt,
+       sem isenção. Sem os literais, o teste falha com "lista local ausente", em vez de passar sem varrer;
+    b) caminho local de usuário (formas "caminho-*" de config/padroes_proibidos_formas.txt, as mesmas da trava);
     c) nenhum ponto de endereço: produtos de ativos sensíveis (PD12, SA10, IN13)
        nunca publicados; campos de coordenada só em produtos de ativos de ponto
        permitidos (unidades de saúde, estação, pontes e travessias);
@@ -82,8 +82,6 @@ Sai com código 1 se alguma regra falhar.
 
 from __future__ import annotations
 
-import importlib.machinery
-import importlib.util
 import json
 import re
 import sys
@@ -91,16 +89,16 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
+sys.path.insert(0, str(AQUI.parent / "utils"))
 import comum  # noqa: E402
 import manifesto  # noqa: E402
+import padroes_proibidos as pp  # noqa: E402
 
 RAIZ = comum.RAIZ
 PASTA = comum.PASTA_PUBLICACAO
 ALVOS = [RAIZ / "data" / "paineis", RAIZ / "dashboards", RAIZ / "css", RAIZ / "js", RAIZ / "index.html", RAIZ / "mapa.html",
          RAIZ / "config" / "textos_inicio.json", RAIZ / "config" / "catalogo_ligacao.csv"]
 EXT_TEXTO = {".html", ".js", ".css", ".json", ".geojson", ".csv", ".md", ".txt"}
-ARQ_PADROES = RAIZ / ".git" / "info" / "padroes_proibidos.txt"
-HOOK = RAIZ / "scripts" / "git_hooks" / "pre-commit"
 ATIVOS_SENSIVEIS = {"PD12", "SA10", "IN13"}
 ATIVOS_PONTO_PERMITIDOS = {"SA01", "CA05", "IN24"}
 CAMPOS_COORDENADA = {"lat", "lon", "lng", "latitude", "longitude", "x", "y", "geometry", "coordinates"}
@@ -112,16 +110,9 @@ ESPECIAIS = {"manifesto.json", "paineis_espera.json"}
 CAMPOS_METADADO_ESPECIAL = ["produto", "esquema", "fonte", "transformacao_aplicada", "script"]
 
 
-def regex_caminho_local() -> re.Pattern:
-    """O mesmo padrão da regra b da trava pré-commit, lido do próprio hook (sem repeti-lo aqui)."""
-    loader = importlib.machinery.SourceFileLoader("trava_pre_commit", str(HOOK))
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod.RE_CAMINHO_USUARIO
-
-
-RE_CAMINHO_LOCAL = regex_caminho_local()
+FORMAS = pp.carregar_formas(RAIZ)
+# as mesmas formas de caminho da trava pré-commit, lidas do arquivo versionado (sem repeti-las aqui)
+FORMAS_CAMINHO = [f for f in FORMAS if f.rotulo.startswith("caminho-")]
 
 
 def arquivos_alvo() -> list[Path]:
@@ -144,25 +135,23 @@ def produtos() -> list[tuple[Path, dict]]:
 
 
 def regra_a(arqs: list[Path]) -> list[str]:
-    if not ARQ_PADROES.exists():
-        return ["lista local ausente (.git/info/padroes_proibidos.txt); rode scripts/git_hooks/instalar.sh e preencha"]
-    padroes = [l.strip() for l in ARQ_PADROES.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
-    if not padroes:
-        return ["lista local vazia (.git/info/padroes_proibidos.txt)"]
-    regs = [re.compile(p, re.IGNORECASE) for p in padroes]
+    # publicação: sem a lista local, falha (como o apêndice do livro), não passa sem varrer
+    try:
+        literais = pp.carregar_literais(RAIZ, obrigatorio=True)
+    except pp.LiteraisAusentes:
+        return [f"lista local ausente ou vazia ({pp.NOME_LITERAIS} em .git/); rode scripts/git_hooks/instalar.sh e preencha"]
     falhas = []
     for f in arqs:
         rel = f.relative_to(RAIZ).as_posix()
         texto = f.read_text(encoding="utf-8", errors="ignore") if f.suffix.lower() in EXT_TEXTO else ""
-        for i, r in enumerate(regs, 1):
-            if r.search(rel) or (texto and r.search(texto)):
-                falhas.append(f"{rel}: casa o padrão local nº {i}")  # sem mostrar o termo
+        for r in pp.violacoes(rel, literais) + (pp.violacoes(texto, literais + FORMAS) if texto else []):
+            falhas.append(f"{rel}: casa {r}")  # rótulo, sem mostrar o termo
     return falhas
 
 
 def regra_b(arqs: list[Path]) -> list[str]:
     return [f"{f.relative_to(RAIZ).as_posix()}: caminho local de usuário" for f in arqs
-            if f.suffix.lower() in EXT_TEXTO and RE_CAMINHO_LOCAL.search(f.read_text(encoding="utf-8", errors="ignore"))]
+            if f.suffix.lower() in EXT_TEXTO and pp.violacoes(f.read_text(encoding="utf-8", errors="ignore"), FORMAS_CAMINHO)]
 
 
 def regra_c(prods) -> list[str]:
