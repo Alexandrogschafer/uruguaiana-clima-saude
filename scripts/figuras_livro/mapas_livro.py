@@ -91,7 +91,7 @@ def fig_1_2(saida):
     sombra = np.sin(alt) * np.sin(decl) + np.cos(alt) * np.cos(decl) * np.cos(az - asp)
     sombra = np.where(np.isnan(z), np.nan, sombra)
     ext = (tr.c, tr.c + tr.a * w, tr.f + tr.e * h, tr.f)
-    fig, ax = E.nova_figura(10)
+    fig, ax = E.nova_figura(10, rodape_cm=0.85)  # rodapé de duas linhas: fonte e advertência da referência vertical (A58)
     E.eixo_mapa(ax)
     vmin, vmax = np.nanmin(z), np.nanmax(z)
     im = ax.imshow(z, extent=ext, cmap=HIPSO, vmin=vmin, vmax=vmax, interpolation="nearest", zorder=1)
@@ -107,7 +107,8 @@ def fig_1_2(saida):
     E.nota_crs(ax)
     ax.annotate(f"mínima {E.num(np.nanmin(z), 0)} m\nmáxima {E.num(np.nanmax(z), 0)} m", (0.02, 0.97),
                 xycoords="axes fraction", va="top", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"])
-    E.rodape(fig, "Fonte: ANADEM v1 (modelo digital de terreno, 30 m, reamostrado a 90 m); limite municipal: IBGE. Sombreado: azimute 315°, elevação 45°.")
+    E.rodape(fig, "Fonte: ANADEM v1 (modelo digital de terreno, 30 m, reamostrado a 90 m); limite municipal: IBGE. Sombreado: azimute 315°, elevação 45°.\n"
+                  "Altitude sem referência vertical declarada (provável geoide EGM2008): não comparar com cotas de régua (datum de Imbituba).")
     return fig, {"produto": [arq], "fonte": "ANADEM — Modelo Digital de Terreno para a América do Sul (Laipelt et al., 2024); IBGE, malha municipal",
                  "ativos": "TB05 (livre; MDT bruto do qual deriva o PNG registrado); TB01 (livre)"}
 
@@ -480,11 +481,34 @@ def _conferir_3_4(estacao):
         raise ValueError("figura 3.4: valores não fecham com a conferência da A43 — " + "; ".join(erros))
 
 
-def fig_3_4(saida, leitura_1983: str = "media_diaria", estacao: str = "77150000"):
+def _leitura_da_serie(estacao: str) -> str:
+    """Rodada A45: a 3.4 usa a mesma leitura de 1983 que a série de máximas anuais do capítulo 3
+    (Weibull da 3.3, Mann-Kendall/Sen da 12.2). Lê o valor de 1983 no produto e devolve a chave de
+    zero_regua.LEITURAS_1983 que tem esse valor; para se nenhuma tiver."""
+    import zero_regua as Z
+    arq = P / "rio_regua_1940-2026_anual.csv"
+    r = pd.read_csv(arq)
+    v = r.loc[r["ano"] == 1983, "maxima_cm"]
+    if len(v) != 1:
+        raise ValueError(f"figura 3.4: 1983 não está (ou está repetido) em {arq.name}")
+    achadas = [k for k, l in Z.LEITURAS_1983[estacao].items() if l["cota_cm"] == float(v.iloc[0])]
+    if len(achadas) != 1:
+        raise ValueError(f"figura 3.4: a máxima de 1983 da série ({v.iloc[0]} cm) não bate com nenhuma leitura de zero_regua")
+    return achadas[0]
+
+
+ROTULO_LEITURA_1983 = {"media_diaria": ("média diária publicada", "média"), "leitura_17h": ("maior leitura do dia (17h)", "17h")}
+
+
+def fig_3_4(saida, leitura_1983: str | None = None, estacao: str = "77150000"):
+    """leitura_1983=None: a mesma leitura da série de máximas anuais (rodada A45)."""
+    from datetime import date
     import matplotlib.patches as mpatches
     import zero_regua as Z
     if estacao == "77150000":
         _conferir_3_4(estacao)
+    if leitura_1983 is None:
+        leitura_1983 = _leitura_da_serie(estacao)
     zeros = {"sgb": Z.ZEROS_REGUA[estacao]["sgb"], "estudos": Z.ZEROS_REGUA[estacao]["estudos"]}
     principal = Z.leitura_1983(leitura_1983, estacao)
     outra = Z.leitura_1983("leitura_17h" if leitura_1983 == "media_diaria" else "media_diaria", estacao)
@@ -492,7 +516,13 @@ def fig_3_4(saida, leitura_1983: str = "media_diaria", estacao: str = "77150000"
     alt = {z: Z.altitude_da_regua(pico, z, estacao) for z in zeros}
     alt2 = {z: Z.altitude_da_regua(pico2, z, estacao) for z in zeros}
     pd53 = {z: Z.regua_da_altitude(COTA_PLANO_DIRETOR_M, z, estacao) for z in zeros}
+    c53 = {z: pd53[z]["cota_cm"] for z in zeros}
+    dist = {z: c53[z] - pico for z in zeros}  # >0: o 53 m fica acima do pico
     dif = Z.diferenca_zeros_cm(estacao=estacao)
+    dif53 = c53["sgb"] - c53["estudos"]  # = dif, por construção
+
+    def acima_abaixo(cm):
+        return f"{E.num(abs(cm), 0)} cm {'acima' if cm >= 0 else 'abaixo'} do pico"
 
     fig, axs = E.nova_figura(12, mosaico=[["geral", "zoom"]], width_ratios=[1.45, 1.0], rodape_cm=2.4)
     XL, XC, XR = 1.8, 5.0, 8.2  # eixo do zero SGB, régua, eixo do zero dos estudos
@@ -501,6 +531,7 @@ def fig_3_4(saida, leitura_1983: str = "media_diaria", estacao: str = "77150000"
     x_eixo = {"sgb": XL, "estudos": XR}
     tz = E.TAM_TEXTO - 2.5
     cab = {"sgb": "SGB/CPRM, GNSS,\ndatum de Imbituba (2024)", "estudos": "estudos anteriores,\norigem não declarada"}
+    seta = dict(arrowstyle="<->,head_length=0.35,head_width=0.18", mutation_scale=6, lw=0.7, shrinkA=0, shrinkB=0)
 
     def eixos(ax, y0, y1, passo_cm, rot_cm, passo_m, rot_m, casas_m, tam):
         ax.set_xlim(0, 10)
@@ -531,6 +562,15 @@ def fig_3_4(saida, leitura_1983: str = "media_diaria", estacao: str = "77150000"
             ax.text(x, y, t, ha="center", va="bottom", fontsize=E.TAM_TEXTO - 2, color=cor[z], linespacing=1.1,
                     fontweight="bold")
 
+    def tracejados_53(ax, ms):
+        # Rodada A45: dois segmentos HORIZONTAIS, cada um na sua altura de régua (toda horizontal = mesma
+        # leitura de régua); a diferença entre eles vai numa seta vertical junto ao eixo da régua.
+        ax.plot([XL, XC], [c53["sgb"]] * 2, color=C["primaria"], lw=0.8, ls="--", zorder=3)
+        ax.plot([XC, XR], [c53["estudos"]] * 2, color=C["laranja"], lw=0.8, ls="--", zorder=3)
+        for z, x in x_eixo.items():  # losango = o 53 m em cada eixo de altitude
+            ax.plot(x, c53[z], marker="D", color="white", markeredgecolor=cor[z], markeredgewidth=1.0, markersize=ms, zorder=7)
+        ax.annotate("", xy=(XC - 0.3, c53["estudos"]), xytext=(XC - 0.3, c53["sgb"]), arrowprops=dict(seta, color=C["tinta"]))
+
     # ---------------- painel geral, 0 a 1.500 cm
     ax = axs["geral"]
     eixos(ax, 0, 1500, 100, 500, 1.0, 1.0, 0, E.TAM_TEXTO - 2)
@@ -542,78 +582,122 @@ def fig_3_4(saida, leitura_1983: str = "media_diaria", estacao: str = "77150000"
         ax.plot([XL, XR], [cm, cm], color=C["contexto"], lw=0.7, ls=":", zorder=2)
         ax.text(XC - 0.15, cm + 12, f"{nome} {E.milhar(cm)} cm", ha="right", va="bottom", fontsize=tz, color=C["tinta2"])
     ax.plot([XL, XR], [pico, pico], color=C["tinta"], lw=1.3, zorder=4)
-    ax.text(XC + 0.15, pico - 25, f"pico de 1983: {E.milhar(pico)} cm", ha="left", va="top", fontsize=tz,
+    ax.text(XC + 0.15, pico - 30, f"pico de 1983: {E.milhar(pico)} cm", ha="left", va="top", fontsize=tz,
             color=C["tinta"], fontweight="bold")
     for z, x in x_eixo.items():
         ax.plot(x, pico, marker=mk[z], color=cor[z], markersize=4.5, zorder=6)
-        ax.plot(x, pd53[z]["cota_cm"], marker="D", color="white", markeredgecolor=C["tinta"], markersize=4, zorder=7)
-    ax.plot([XL, XR], [pd53["sgb"]["cota_cm"], pd53["estudos"]["cota_cm"]], color=C["tinta2"], lw=0.7, ls="--", zorder=3)
-    ax.text(XL + 0.2, pd53["sgb"]["cota_cm"] + 15, "53 m", ha="left", va="bottom", fontsize=tz, color=C["tinta2"])
-    ax.text(XR - 0.2, pd53["estudos"]["cota_cm"] + 25, "53 m", ha="right", va="bottom", fontsize=tz, color=C["tinta2"])
+    tracejados_53(ax, 4)
+    ax.text(XL + 0.25, c53["sgb"] + 14, "53 m pelo zero do SGB", ha="left", va="bottom", fontsize=tz - 0.5, color=C["primaria"])
+    ax.text(XR - 0.25, c53["estudos"] + 14, "53 m pelo zero\ndos estudos", ha="right", va="bottom", fontsize=tz - 0.5,
+            color=C["laranja"], linespacing=1.05)
     ax.add_patch(mpatches.Rectangle((XL - 0.95, 1325), (XR - XL) + 1.9, 135, facecolor="none", edgecolor=C["base"], lw=0.6, zorder=1))
     ax.text(XR + 1.0, 1392, "ampliado\nao lado", ha="left", va="center", fontsize=tz, color=C["tinta2"])
-    # deslocamento entre os zeros: o zero dos estudos, lido no eixo do SGB, fica 83,3 cm acima do zero do SGB
-    ax.annotate("", xy=(XL + 0.35, 0), xytext=(XL + 0.35, dif), arrowprops=dict(arrowstyle="<->", color=C["tinta2"], lw=0.7))
+    # deslocamento entre os zeros: o zero dos estudos (39,46 m), lido no eixo do SGB, cai em 83,3 cm de régua.
+    # Colchete de pontas retas (rodada A45: a seta de duas pontas, curta demais aqui, parecia um losango).
+    ax.annotate("", xy=(XL + 0.35, 0), xytext=(XL + 0.35, dif),
+                arrowprops=dict(arrowstyle="|-|,widthA=0.25,widthB=0.25", mutation_scale=6, color=C["tinta2"], lw=0.7,
+                                shrinkA=0, shrinkB=0))
     ax.plot([XL, XL + 0.45], [dif, dif], color=C["tinta2"], lw=0.5, ls=":")
-    ax.text(XL + 0.55, dif / 2, f"o zero dos estudos\nfica {E.num(dif, 1)} cm acima\ndo zero do SGB",
+    ax.text(XL + 0.6, dif / 2, f"o zero dos estudos\nfica {E.num(dif, 1)} cm acima\ndo zero do SGB",
             ha="left", va="center", fontsize=tz, color=C["tinta2"], linespacing=1.1)
-    ax.text((XC + XR) / 2 + 0.15, 235,
-            "A mesma altitude cai\n83,3 cm mais baixo na\nrégua do lado dos estudos:\nveja o tracejado do 53 m.\n\n"
+    # Rodada A46: a sobreposição do 53 m (zero dos estudos) com o pico, nesta escala, é declarada como conteúdo.
+    ax.text(XC + 0.95, 30,
+            f"A mesma altitude cai\n{E.num(dif, 1)} cm mais baixo na\nrégua do lado dos\nestudos. Por isso o 53 m\n"
+            "do Plano Diretor, lido\ncom o zero dos estudos,\ncai quase sobre o pico\nde 1983 — nesta escala\n"
+            "os dois traços se\nconfundem. É essa\ncoincidência que\nalimenta a confusão\nentre as duas cotas.\n"
+            "O painel ampliado\nsepara os dois.",
+            ha="left", va="bottom", fontsize=tz - 0.4, color=C["tinta2"], linespacing=1.12)
+    ax.text((XL + XC) / 2 - 0.05, 470,
             "O 53 m do Plano Diretor\né o contorno da zona de\nrisco (LC 3/2014, Art. 97);\nnenhuma fonte o descreve\n"
             "como cota da cheia de 1983.",
             ha="center", va="center", fontsize=tz, color=C["tinta2"], linespacing=1.15)
+    # rótulo da seta entre as duas alturas do 53 m (mesmo valor e estilo do painel ampliado)
+    ax.text(XC - 0.45, (c53["sgb"] + c53["estudos"]) / 2, f"{E.num(dif53, 1)} cm", ha="right", va="center",
+            fontsize=tz, color=C["tinta"], fontweight="bold")
 
     # ---------------- painel ampliado, 1.330 a 1.460 cm
     az = axs["zoom"]
     eixos(az, 1330, 1460, 10, 20, 0.1, 0.2, 1, tz)
-    az.set_ylim(1318, 1510)
+    az.set_ylim(1292, 1510)
     cabecalhos(az, 1470, curto=True)
     az.plot([XL, XR], [pico, pico], color=C["tinta"], lw=1.3, zorder=4)
     az.plot([XL, XR], [pico2, pico2], color=C["tinta"], lw=0.7, ls=(0, (2, 1.5)), zorder=4)
-    az.plot([XL, XR], [pd53["sgb"]["cota_cm"], pd53["estudos"]["cota_cm"]], color=C["tinta2"], lw=0.7, ls="--", zorder=3)
     for z, x in x_eixo.items():
         az.plot(x, pico, marker=mk[z], color=cor[z], markersize=4.5, zorder=6)
         az.plot(x, pico2, marker=mk[z], color=cor[z], markersize=3, markerfacecolor="white", zorder=6)
-        az.plot(x, pd53[z]["cota_cm"], marker="D", color="white", markeredgecolor=C["tinta"], markersize=4.5, zorder=7)
-    az.text(XL + 0.2, pico - 5, f"{E.num(alt['sgb']['altitude_m'], 2)} m", ha="left", va="top", fontsize=tz,
+    tracejados_53(az, 4.5)
+    az.text(XC - 0.45, (c53["sgb"] + c53["estudos"]) / 2 + 12, f"{E.num(dif53, 1)} cm", ha="right", va="center",
+            fontsize=tz, color=C["tinta"], fontweight="bold")
+    # altitude do pico em destaque (leitura principal), em cada eixo
+    az.text(XL + 0.2, pico + 4, f"{E.num(alt['sgb']['altitude_m'], 2)} m", ha="left", va="bottom", fontsize=tz,
             color=C["primaria"], fontweight="bold")
-    az.text(XR - 0.2, pico - 5, f"{E.num(alt['estudos']['altitude_m'], 2)} m", ha="right", va="top", fontsize=tz,
+    az.text(XR - 0.2, pico + 4, f"{E.num(alt['estudos']['altitude_m'], 2)} m", ha="right", va="bottom", fontsize=tz,
             color=C["laranja"], fontweight="bold")
-    az.text(XC - 0.15, pico2 + 4, f"{E.milhar(pico2)} (17h)", ha="right", va="bottom", fontsize=tz - 0.5, color=C["tinta2"])
-    az.text(XC - 0.15, pico - 5, f"{E.milhar(pico)} (média)", ha="right", va="top", fontsize=tz - 0.5, color=C["tinta"])
-    # 53 m: +81 cm do lado do SGB, −2 cm do lado dos estudos
-    az.annotate("", xy=(XL + 0.45, pico), xytext=(XL + 0.45, pd53["sgb"]["cota_cm"]),
-                arrowprops=dict(arrowstyle="<->", color=C["primaria"], lw=0.7))
-    az.text(XL + 0.6, (pico + pd53["sgb"]["cota_cm"]) / 2, f"53 m =\n{E.milhar(round(pd53['sgb']['cota_cm']))} cm,\n"
-            f"{E.num(pd53['sgb']['cota_cm'] - pico, 0)} cm\nacima do\npico", ha="left", va="center", fontsize=tz,
-            color=C["primaria"], linespacing=1.1)
-    az.text(XR - 0.2, pd53["estudos"]["cota_cm"] + 22, f"53 m =\n{E.milhar(round(pd53['estudos']['cota_cm']))} cm,\n"
-            f"{E.num(pico - pd53['estudos']['cota_cm'], 0)} cm abaixo\ndo pico", ha="right", va="bottom", fontsize=tz,
-            color=C["laranja"], linespacing=1.1)
+    # rótulos das duas leituras, à esquerda da régua: a de cima acima da linha, a de baixo abaixo
+    (y_alta, r_alta), (y_baixa, r_baixa) = sorted([(pico, leitura_1983), (pico2, outra["qual"])], reverse=True)
+    az.text(XC - 0.5, y_alta + 3, f"{E.milhar(y_alta)} ({ROTULO_LEITURA_1983[r_alta][1]})", ha="right", va="bottom",
+            fontsize=tz - 0.5, color=C["tinta"] if y_alta == pico else C["tinta2"])
+    az.text(XC - 0.5, y_baixa - 3, f"{E.milhar(y_baixa)} ({ROTULO_LEITURA_1983[r_baixa][1]})", ha="right", va="top",
+            fontsize=tz - 0.5, color=C["tinta"] if y_baixa == pico else C["tinta2"])
+    az.text(XL + 0.25, c53["sgb"] + 3, "53 m pelo\nzero do SGB", ha="left", va="bottom", fontsize=tz, color=C["primaria"],
+            linespacing=1.05)
+    az.text(XL + 0.25, c53["sgb"] - 4, f"{E.milhar(round(c53['sgb']))} cm,\n{acima_abaixo(dist['sgb']).replace(' do pico', chr(10) + 'do pico')}", ha="left", va="top",
+            fontsize=tz, color=C["primaria"], linespacing=1.1)
+    # abaixo do fim dos eixos, onde não cruza a régua (sem fio de ligação: seria um traço inclinado)
+    az.text(XR + 0.3, 1324, f"53 m pelo zero dos estudos:\n{E.milhar(round(c53['estudos']))} cm, {acima_abaixo(dist['estudos'])}",
+            ha="right", va="top", fontsize=tz, color=C["laranja"], linespacing=1.1)
 
+    rot_p, rot_o = ROTULO_LEITURA_1983[leitura_1983][0], ROTULO_LEITURA_1983[outra["qual"]][0]
+    if leitura_1983 == "leitura_17h":
+        frase_2 = (f"{rot_o.capitalize()} {E.milhar(pico2)} cm: {E.num(alt2['sgb']['altitude_m'], 2)} m · "
+                   f"{E.num(alt2['estudos']['altitude_m'], 2)} m. É o valor que os estudos converteram: daí os "
+                   f"{E.num(alt2['estudos']['altitude_m'], 2)} m da literatura, e não {E.num(alt['estudos']['altitude_m'], 2)} m.")
+    else:
+        frase_2 = (f"{rot_o.capitalize()} {E.milhar(pico2)} cm (mesmo dia): {E.num(alt2['sgb']['altitude_m'], 2)} m · "
+                   f"{E.num(alt2['estudos']['altitude_m'], 2)} m — os {E.num(abs(pico2 - pico), 0)} cm de diferença vêm só da escolha da leitura.")
     linhas_txt = [
-        f"Pico de 19/07/1983 — {principal['descricao'].split(' de ')[0]} {E.milhar(pico)} cm: "
+        f"Pico de 19/07/1983 — {rot_p}, {E.milhar(pico)} cm, a da série de máximas anuais: "
         f"{E.num(alt['sgb']['altitude_m'], 2)} m pelo zero do SGB · {E.num(alt['estudos']['altitude_m'], 2)} m pelo zero dos estudos.",
-        f"{outra['descricao'].split(' de ')[0].capitalize()} {E.milhar(pico2)} cm (mesmo dia): {E.num(alt2['sgb']['altitude_m'], 2)} m · "
-        f"{E.num(alt2['estudos']['altitude_m'], 2)} m — os 2 cm de diferença vêm só da escolha da leitura.",
-        f"Cota de 53 m do Plano Diretor na régua: {E.milhar(round(pd53['sgb']['cota_cm']))} cm pelo zero do SGB "
-        f"({E.num(pd53['sgb']['cota_cm'] - pico, 0)} cm acima do pico) · {E.milhar(round(pd53['estudos']['cota_cm']))} cm pelo zero "
-        f"dos estudos ({E.num(pico - pd53['estudos']['cota_cm'], 0)} cm abaixo do pico).",
+        frase_2,
+        f"Cota de 53 m do Plano Diretor na régua: {E.milhar(round(c53['sgb']))} cm pelo zero do SGB "
+        f"({acima_abaixo(dist['sgb'])}) · {E.milhar(round(c53['estudos']))} cm pelo zero dos estudos ({acima_abaixo(dist['estudos'])}).",
         "Alerta (750 cm) e inundação (850 cm) são leituras de régua e não dependem do zero.",
     ]
     fig.text(0.012, 0.088, "\n".join(linhas_txt), ha="left", va="bottom", fontsize=E.TAM_TEXTO - 2.3, color=C["tinta"],
              linespacing=1.35, wrap=False)
     E.rodape(fig, "Esquema; escala vertical única nos três eixos. Fontes: ANA, HidroWeb, estação 77150000 (19/07/1983); SGB, nota técnica\n"
                   "de 2024 (zero 38,627 m); Aimon (2017) (zero de 39,46 m, implícito); Plano Diretor de Uruguaiana, LC 3/2014, Art. 97 (53 m).")
-    meta_conv = {z: {k: alt[z][k] for k in ("altitude_m", "zero_m", "procedencia_zero")} for z in alt}
-    logging.getLogger("figuras_livro").info("3.4: leitura %s (%d cm); conversões %s", leitura_1983, pico, meta_conv)
-    return fig, {"produto": [],
-                 "fonte": "Esquema. ANA, HidroWeb, estação 77150000 (cheia de 19/07/1983: média diária 1.356 cm; leitura das 17h "
-                          "1.358 cm); SGB, nota técnica de 2024, zero da régua 38,627 m (GNSS, datum de Imbituba); zero de 39,46 m "
-                          "implícito em estudos anteriores (Aimon, 2017), sem origem declarada; Plano Diretor de Uruguaiana, LC 3/2014, "
-                          "Art. 97 (cota de 53 m, contorno da zona de risco)",
-                 "ativos": "IN04 (livre); cota de 53 m do Plano Diretor citada como valor de texto — a camada cota_53m (Mapa 10) "
-                           "existe, mas está bloqueada para publicação e não é desenhada"}
+
+    def conv(r):
+        return {"cota_cm": r["cota_cm"], "zero": r["zero"], "zero_m": r["zero_m"], "altitude_m": round(r["altitude_m"], 3)}
+    registro = {
+        "figura": "3.4", "titulo": "esquema do zero da régua: os dois valores e a cota de 53 m do Plano Diretor",
+        "estacao": estacao, "rodada": "A45", "script": "scripts/figuras_livro/mapas_livro.py (fig_3_4); conversão em scripts/figuras_livro/zero_regua.py",
+        "zeros": {z: {"zero_m": zeros[z]["zero_m"], "rotulo": zeros[z]["rotulo"], "procedencia": zeros[z]["procedencia"],
+                      "declarado_na_fonte": zeros[z]["declarado"]} for z in zeros},
+        "diferenca_entre_zeros_cm": round(dif, 1),
+        "leituras_1983": {k: {"cota_cm": v["cota_cm"], "descricao": v["descricao"]} for k, v in Z.LEITURAS_1983[estacao].items()},
+        "conversoes": [conv(Z.altitude_da_regua(l["cota_cm"], z, estacao)) for l in Z.LEITURAS_1983[estacao].values() for z in zeros],
+        "cota_53m_plano_diretor_na_regua_cm": {z: round(c53[z], 1) for z in zeros},
+        "distancia_53m_ao_pico_principal_cm": {z: round(dist[z], 1) for z in zeros},
+        "leitura_principal": {"qual": leitura_1983, "cota_cm": pico,
+                              "por_que": "a figura usa a mesma leitura da série de máximas anuais do capítulo 3 "
+                                         "(data/processed/rio_regua_1940-2026_anual.csv, máxima = maior leitura das 7h/17h do ano; "
+                                         "base do Weibull da fig. 3.3 e do Mann-Kendall/Sen da fig. 12.2); a outra leitura fica "
+                                         "na figura, marcada e identificada"},
+        "camada_cota_53m": "a camada cota_53m (TB26, Mapa 10 do Plano Diretor) existe, mas está bloqueada para publicação; "
+                           "não foi lida nem desenhada — o 53 m entra como valor de texto (LC 3/2014, Art. 97)",
+        "data_geracao": date.today().isoformat(),
+    }
+    logging.getLogger("figuras_livro").info("3.4: leitura %s (%d cm)", leitura_1983, pico)
+    return fig, {"produto": [P / "rio_regua_1940-2026_anual.csv"],
+                 "fonte": f"Esquema. ANA, HidroWeb, estação 77150000 (cheia de 19/07/1983: {rot_p} {E.milhar(pico)} cm, a da série "
+                          f"de máximas anuais; {rot_o} {E.milhar(pico2)} cm); SGB, nota técnica de 2024, zero da régua 38,627 m (GNSS, "
+                          "datum de Imbituba); zero de 39,46 m implícito em estudos anteriores (Aimon, 2017), sem origem declarada; "
+                          "Plano Diretor de Uruguaiana, LC 3/2014, Art. 97 (cota de 53 m, contorno da zona de risco)",
+                 "ativos": "IN04 (livre); cota de 53 m do Plano Diretor citada como valor de texto — a camada cota_53m (TB26, Mapa 10) "
+                           "existe, mas está bloqueada para publicação e não é lida nem desenhada",
+                 "registro": registro}
 
 
 # ================================================================ rodada A21
@@ -750,7 +834,12 @@ def fig_1_1(saida):
     return fig, {"produto": [arq_uf, arq_mu, arq_pa, arq_ag, arq_ur, ARQ_ESTACAO],
                  "fonte": "IBGE, API de Malhas Territoriais e Áreas Urbanizadas do Brasil (2019); Natural Earth 1:10m (domínio público); © colaboradores do OpenStreetMap (ODbL); ANA, estação fluviométrica 77150000",
                  "ativos": "TB01 (livre); TB16 (livre); TB09 (livre); IN04 (livre, só as coordenadas da estação); "
-                           "TB32 (livre); TB33 (livre); TB34 (livre)"}
+                           "TB32 (livre); TB33 (livre); TB34 (livre)",
+                 # rodada A49: decisão registrada no .json irmão; a imagem não muda
+                 "registro": {"figura": "1.1", "rodada": "A49",
+                              "itens_de_mapa": {"legenda": "painel B", "escala": "painéis A e B", "norte": "painel B",
+                                                "crs": "painel B, SIRGAS 2000 / UTM 21S (EPSG:31981)", "fonte": "nota de fonte da figura"},
+                              "nota": "o painel A é de localização em enquadramento regional; o norte da figura está no painel B"}}
 
 
 # ---------------------------------------------------------------- 3.1 a régua, faixas e cheias
@@ -759,7 +848,7 @@ REGUA_FAIXAS = [(0, 650, "normal", "abaixo de 650 cm", "#f1f1ee"),
                 (750, 850, "alerta", "750 cm", "#ee8a3c"),
                 (850, 1400, "inundação", "850 cm · a água começa a entrar na cidade", "#d44a4a")]
 REGUA_CHEIAS = [("1983", 1358, "a maior cheia registrada"), ("1997", 1288, ""), ("2017", 1269, ""),
-                ("2024", 1219, ""), ("outubro de 2026", 1004, "")]
+                ("2024", 1219, ""), ("outubro de 2026", 1004, "ano em curso")]
 
 
 def fig_3_1(saida):
@@ -773,7 +862,7 @@ def fig_3_1(saida):
             raise ValueError(f"máxima de {a} na série anual ({anual.get(a)}) difere de {cm} cm")
         if anual.get(a) != cm:
             logging.getLogger("figuras_livro").info("3.1: %s usa %d cm; série anual tem %.0f cm", ano, cm, anual.get(a))
-    fig, ax = E.nova_figura(10)
+    fig, ax = E.nova_figura(10, rodape_cm=0.95)
     ax.grid(False)
     for lado in ("left", "bottom"):
         ax.spines[lado].set_visible(False)
@@ -824,8 +913,12 @@ def fig_3_1(saida):
                             "altura do rio\na partir de um zero fixo (38,627 m de altitude,\nmedição do SGB).",
             ha="left", va="center", fontsize=E.TAM_TEXTO - 1, color=C["tinta2"], linespacing=1.35,
             bbox=dict(boxstyle="round,pad=0.5", facecolor="#f4f5f2", edgecolor=C["base"], lw=0.5))
+    sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
+    from periodo_livro import regua_corte
+    corte = regua_corte(P)  # lote 93: último dia da série, não data fixa
     E.rodape(fig, "Fonte: ANA, estação fluviométrica 77150000 (máximas: série diária; 2024 e 2026, pico da telemetria de 15 min); "
-                  "SGB, cotas de referência.")
+                  f"SGB, cotas de referência.\n2026: ano em curso (dados até {corte['rotulo']}), marcado em tracejado; fica fora dos testes "
+                  "de tendência do capítulo.")
     return fig, {"produto": [P / "rio_regua_1940-2026_anual.csv"],
                  "fonte": "ANA, HidroWeb e telemetria, estação fluviométrica 77150000; SGB (cotas de atenção, alerta e inundação e zero da régua)",
                  "ativos": "IN04 (livre); IN05 (livre); cotas de referência citadas como texto, sem camada; "
@@ -932,7 +1025,7 @@ def fig_9_1(saida):
             color=C["hidronimo"], zorder=7, path_effects=_halo())
     leg = [Patch(facecolor=cor, edgecolor=C["base"], lw=0.3,
                  label=f"{E.milhar(int(c.cota_cm))} cm na régua · tempo de retorno de {E.num(c.tr_anos, 1).replace(',0', '')} anos")
-           for (_, c), cor in zip(cotas.iloc[::-1].iterrows(), AZUIS_COTA[::-1])]
+           for (_, c), cor in zip(cotas.iterrows(), AZUIS_COTA)]  # legenda ascendente (lote 87): acompanha a subida da água
     leg += [Patch(facecolor="#b9c3cc", label="leito do rio e áreas de água (OSM)"),
             Patch(facecolor="none", edgecolor=C["tinta2"], lw=0.45, label="bairros (IBGE, Censo 2022)")]
     fig.legend(handles=leg, loc="outside right center", fontsize=E.TAM_TEXTO - 1.5,
@@ -1538,3 +1631,144 @@ def fig_5_4(saida):
                  "ativos": "PD07 (depende de conferência no QGIS); TB36 (livre); TB09 (livre); TB01 (livre)",
                  "nota": (f"variação do município {var_mun:.2f} %; {len(no_quadro)} áreas no recorte, {len(baixa_q)} marcadas (cor dessaturada e textura, {n_pts} pontos); "
                           f"{n_baixa} áreas com menos de {VAR_DENS_BAIXA:g} hab/ha no município")}
+
+
+# ================================================================ rodada A48: 7.1 no pipeline
+# Antes, cópia do mapa A4 de docs/exposicao_inundacao/mapas_a4/ (só PNG). Agora gerado aqui, com estilo.py, PNG e PDF.
+# O CONTEÚDO vem das mesmas funções e constantes de scripts/processamento/exposicao_inundacao_enderecos.py
+# (camadas, símbolos, cores, classes de densidade, rótulos e nota da área urbana); só a tipografia e a moldura
+# passam a ser as do livro. O título que ficava dentro da imagem sai (vai para a legenda do livro, como nas
+# demais figuras); o CRS (EPSG:31981) entra na nota de fonte (rodada A48, Parte 3).
+def _contexto_7_1() -> dict:
+    """Camadas e constantes da 7.1, lidas do script de origem (exposicao_inundacao_enderecos.py)."""
+    sys.path.insert(0, str(RAIZ / "scripts" / "processamento"))
+    import dinamica_populacional_comum as dc
+    from dinamica_populacional_mapas import SEQ, Base
+    from dinamica_populacional_cnefe_mapas import Fundo
+    import exposicao_inundacao_enderecos as X
+
+    base = Base("4322400", agua=True, nome_rio=dc.NOME_RIO_DEFAULT, modo_agua="tematico")
+    st = gpd.read_file(dc.CAMADAS / "populacao-setores_ibge-censo_2022_setor.gpkg")
+    lim = [0, 5, 25, 50, 75, 100, np.inf]
+    st["_cl"] = np.searchsorted(lim[1:-1], st.dens_hab_ha.fillna(-1), side="right")
+    return {"X": X, "dc": dc, "base": base, "fundo": Fundo(base), "st": st,
+            "unid": gpd.read_file(X.ARQ_UNIDADES).to_crs(dc.CRS_PADRAO),
+            "claros": [X.clarear(x, 0.55) for x in SEQ],
+            "rot": ["0 a < 5", "5 a < 25", "25 a < 50", "50 a < 75", "75 a < 100", "≥ 100"]}
+
+
+def _desenhar_7_1(ax, rec: str, k: dict):
+    """Um recorte da 7.1 (densidade clara, fundo, unidades e rótulos); devolve as unidades no enquadramento."""
+    from shapely.geometry import box
+    X, base = k["X"], k["base"]
+    ext, esc, fs = (base.ext_mun, 20000, 6.5) if rec == "municipio" else (base.ext_urb, 1000, 7)
+    for i, cor in enumerate(k["claros"]):
+        k["st"][k["st"]._cl == i].plot(ax=ax, color=cor, edgecolor="#ffffff", linewidth=0.15, zorder=0.5)
+    k["fundo"].desenhar(ax, ext, rec, esc, modo_agua="tematico")
+    u = k["unid"][k["unid"].within(box(ext[0], ext[2], ext[1], ext[3]))]
+    for classe, (mk, cor) in X.SIMB_UNIDADE.items():
+        x = u[u.classe == classe]
+        ax.scatter(x.geometry.x, x.geometry.y, marker=mk, s=X.TAM_UNIDADE[classe] + 6, color=cor, edgecolor=X.INK,
+                   linewidth=0.9, zorder=9)
+    X.rotular_unidades(ax, u, rec, fs, fs_nota=E.TAM_TEXTO - 1.5)
+    return u
+
+
+def _legenda_7_1(k: dict) -> list:
+    X = k["X"]
+    hand = [Line2D([], [], marker=mk, ls="", mfc=cor, mec=X.INK, ms=7, label=f"{classe} ({int((k['unid'].classe == classe).sum())})")
+            for classe, (mk, cor) in X.SIMB_UNIDADE.items()]
+    hand += [Patch(facecolor=cor, edgecolor="#b5b4ad", linewidth=0.3, label=l) for cor, l in zip(k["claros"], k["rot"])]
+    return k["fundo"].comum(hand)
+
+
+def _rodape_7_1(fig, k):
+    E.rodape(fig, f"Unidades: {k['X'].CREDITO_SAUDE}.\nDensidade: IBGE, Censo 2022 — malha e agregados por setor. Vias e água: "
+                  "OpenStreetMap. SIRGAS 2000 / UTM 21S (EPSG:31981).")
+
+
+def fig_7_1(saida, rec: str):
+    # Rodada A51: os dois recortes são os painéis (a) e (b) da mesma figura 7.1, em dois arquivos (o agrupamento
+    # num arquivo só foi testado na A49 e na A50 e não coube). O do município sai em 16 × 10 cm (era 12; só a
+    # faixa branca de baixo foi retirada, mapa e legenda do mesmo tamanho).
+    k = _contexto_7_1()
+    if rec == "municipio":  # mapa alto: legenda à direita
+        fig, axd = E.nova_figura(10, mosaico=[["mapa", "leg"]], width_ratios=[2.35, 1.0], rodape_cm=0.9)
+    else:  # mapa largo: legenda abaixo
+        fig, axd = E.nova_figura(12, mosaico=[["mapa"], ["leg"]], height_ratios=[3.6, 1.0], rodape_cm=0.9)
+    ax, al = axd["mapa"], axd["leg"]
+    al.axis("off")
+    u = _desenhar_7_1(ax, rec, k)
+    painel = "a" if rec == "municipio" else "b"
+    # marca do painel: mesmo estilo da 7.2 (negrito, tamanho do texto, cor tinta), no canto superior esquerdo, mas
+    # DENTRO do mapa e fora do cálculo do layout: acima dele, a marca tirava 0,48 cm da largura do recorte urbano
+    # (de 15,40 para 14,92 cm), que não tem sobra de altura em 12 cm.
+    import matplotlib.patheffects as pe
+    marca = ax.text(0.012, 0.985, f"({painel})", transform=ax.transAxes, ha="left", va="top", fontsize=E.TAM_TEXTO,
+                    fontweight="bold", color=C["tinta"], zorder=30, path_effects=[pe.withStroke(linewidth=2.5, foreground="white")])
+    marca.set_in_layout(False)
+    titulo_leg = ("unidade de saúde (ESF/UBS) por classe,\nrótulo = número; densidade 2022\n(hab/ha), tons claros" if rec == "municipio"
+                  else "unidade de saúde (ESF/UBS) por classe, rótulo = número; densidade 2022 (hab/ha), tons claros")
+    al.legend(handles=_legenda_7_1(k), title=titulo_leg, loc="upper left" if rec == "municipio" else "upper center",
+              ncol=1 if rec == "municipio" else 4, frameon=False, fontsize=E.TAM_TEXTO - 1, title_fontsize=E.TAM_TEXTO - 0.5,
+              alignment="left", borderaxespad=0, handlelength=1.6, columnspacing=1.2)
+    _rodape_7_1(fig, k)
+    return fig, {"produto": [k["X"].ARQ_UNIDADES, k["dc"].CAMADAS / "populacao-setores_ibge-censo_2022_setor.gpkg"],
+                 "fonte": "Ministério da Saúde, CNES, cadastro revisado pela equipe (v4, 2026)",  # o mesmo texto da linha antiga do CSV
+                 "ativos": "SA01 (livre, selo em_confirmacao)",
+                 "unidades_no_enquadramento": len(u),
+                 "registro": {"figura": "7.1", "painel": painel,
+                              "recorte": "município inteiro" if rec == "municipio" else "área urbana da sede",
+                              "outro_painel": "fig_7-1_unidades-saude_" + ("urbano" if rec == "municipio" else "municipio"),
+                              "unidades_no_enquadramento": len(u), "rodada": "A51",
+                              "nota": "Os dois recortes são os painéis (a) e (b) da mesma figura 7.1, com numeração e legenda únicas; "
+                                      "não foram agrupados num arquivo só porque o recorte do município, reduzido para caber ao lado "
+                                      "ou acima do urbano, perde a leitura das unidades do interior (testado nas rodadas A49 e A50). "
+                                      "O arranjo na página fica para a diagramação."}}
+
+
+
+# ================================================================ rodada A49: 5.3 no pipeline
+# Antes, cópia do mapa A4 de docs/dinamica_populacional/mapas_a4/ (só PNG). Agora gerado aqui, com estilo.py, PNG e PDF.
+# O CONTEÚDO repete o laço de scripts/processamento/dinamica_populacional_mapas.py: mapa(), com as mesmas opções da
+# edição A4 (área de água do OSM no modo "tematico", sem símbolo do centro e sem centro médio): densidade por setor
+# 2022 em 6 classes (SEQ), sem valor hachurado se houver, hidrografia BHO, rio como área de água, limite municipal,
+# barra de escala e norte de Base.desenhar. Sai o título de dentro da imagem (como na 7.1, rodada A48); entra o CRS
+# na nota de fonte.
+def fig_5_3(saida, rec: str):
+    sys.path.insert(0, str(RAIZ / "scripts" / "processamento"))
+    import dinamica_populacional_comum as dc
+    import dinamica_populacional_mapas as DM
+
+    base = DM.Base("4322400", agua=True, nome_rio=dc.NOME_RIO_DEFAULT, modo_agua="tematico")
+    st = gpd.read_file(dc.CAMADAS / "populacao-setores_ibge-censo_2022_setor.gpkg")
+    limites, cores = [0, 5, 25, 50, 75, 100, np.inf], DM.SEQ
+    st["_cl"] = DM.classificar(st["dens_hab_ha"], limites)
+    labs = DM.rotulos(limites)
+    if rec == "municipio":
+        fig, axd = E.nova_figura(12, mosaico=[["mapa", "leg"]], width_ratios=[2.35, 1.0], rodape_cm=0.7)
+    else:
+        fig, axd = E.nova_figura(12, mosaico=[["mapa"], ["leg"]], height_ratios=[4.2, 1.0], rodape_cm=0.7)
+    ax, al = axd["mapa"], axd["leg"]
+    al.axis("off")
+    sem = st[st._cl < 0]
+    if len(sem):
+        sem.plot(ax=ax, color=DM.AUSENTE, hatch="///", edgecolor="#b5b4ad", linewidth=0.2, zorder=1)
+    for i, cor in enumerate(cores):
+        sub = st[st._cl == i]
+        if len(sub):
+            sub.plot(ax=ax, color=cor, edgecolor="#fcfcfb", linewidth=0.25 if rec == "urbano" else 0.1, zorder=2)
+    base.desenhar(ax, rec)
+    hand = [Patch(facecolor=cor, edgecolor="#b5b4ad", linewidth=0.3, label=l) for cor, l in zip(cores, labs)]
+    if len(sem):
+        hand.append(Patch(facecolor=DM.AUSENTE, hatch="///", edgecolor="#b5b4ad", label="sem valor (sigilo / sem moradores)"))
+    hand += base.legenda_agua()
+    hand += [Line2D([], [], color=DM.AGUA, lw=1, label="hidrografia (BHO/ANA)"), Line2D([], [], color=DM.INK, lw=1, label="limite municipal")]
+    al.legend(handles=hand, title="habitantes por hectare", loc="upper left" if rec == "municipio" else "upper center",
+              ncol=1 if rec == "municipio" else 4, frameon=False, fontsize=E.TAM_TEXTO - 1, title_fontsize=E.TAM_TEXTO - 0.5,
+              alignment="left", borderaxespad=0, handlelength=1.6, columnspacing=1.2)
+    E.rodape(fig, "Fonte: IBGE, Censo 2022 — malha e agregados por setor. SIRGAS 2000 / UTM 21S (EPSG:31981).")
+    return fig, {"produto": [dc.CAMADAS / "populacao-setores_ibge-censo_2022_setor.gpkg"],
+                 "fonte": "IBGE, Censo 2022, agregados por setor censitário",  # o mesmo texto da linha antiga do CSV
+                 "ativos": "PD04 (livre)",
+                 "setores_por_classe": {labs[i]: int((st._cl == i).sum()) for i in range(len(labs))} | {"sem valor": int(len(sem))}}

@@ -49,7 +49,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils"))
 import estilo as E  # noqa: E402
 from tendencia import mann_kendall_sen  # noqa: E402
+from periodo_livro import ANO_FORA, FIM_TESTE, INICIO_RECENTE, regua_corte, regua_janela  # noqa: E402
+
+# Regra do período (lote 91): testes e climatologias até FIM_TESTE; ANO_FORA desenhado esmaecido, fora do teste.
+NOTA_PONTA = f"{ANO_FORA} esmaecido e fora do período: a célula da grade perde a estação de entrada em 17/08/{ANO_FORA}"
+
+# Lote 122 (decisão do responsável): janela POR VARIÁVEL, substitui a regra única do lote 91 para as séries da grade.
+# Temperatura termina no último ano com entrada de Tmax; chuva e seca, no último ano com entrada de chuva; os dois anos
+# são apurados do dado (scripts/utils/janela_por_variavel.py), não escritos à mão.
+import janela_por_variavel as JV  # noqa: E402
+COD_IBGE = str(json.loads((E.RAIZ / "config" / "area_estudo.geojson").read_text(encoding="utf-8"))["features"][0]["properties"]["codarea"])
+FIM_CHUVA = JV.fim(COD_IBGE, "pr")
+FIM_TEMP = JV.fim(COD_IBGE, "Tmax")
+_AP_PR = JV.apurar(COD_IBGE, "pr")
+NOTA_CHUVA = (f"Chuva: série até {FIM_CHUVA}, último ano com pluviômetro de entrada "
+              f"{'na célula' if _AP_PR['estacoes_de_entrada_dentro_da_celula'] else 'na vizinhança'} do pixel urbano "
+              f"(janela por variável)")
+POR_QUE_TEMP = JV.declaracao(COD_IBGE, "Tmax")
 import mapas_livro as M  # noqa: E402
+import figuras_lote83 as L83  # noqa: E402  (lote 83: 4.2, 8.1, 8.3, 8.4, 10.1, 10.2, 11.1–11.3, 12.1–12.3)
 
 RAIZ = E.RAIZ
 P = RAIZ / "data" / "processed"
@@ -106,10 +124,13 @@ def normais() -> pd.DataFrame:
 
 
 MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+MESES_EXTENSO = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+                 "novembro", "dezembro"]
 
 
 def fig_2_1(saida):
     d = dwgd_mensal()
+    d = d[d.ano <= FIM_CHUVA]  # lote 122: climatologia da chuva até o ano terminal da chuva (janela por variável)
     q = d.groupby("m")["pr_pixel_urbano"].quantile([0.1, 0.25, 0.5, 0.75, 0.9]).unstack()
     n = normais()
     n91 = n[(n.periodo == "1991-2020") & (n.variavel == "precipitacao_mm") & (n.mes != "ano")].set_index("mes")["valor"]
@@ -124,16 +145,24 @@ def fig_2_1(saida):
     ax.set_ylabel("Chuva no mês (mm)")
     ax.set_ylim(0, None)
     ax.grid(axis="x", visible=False)
-    leg = [Line2D([], [], marker="o", ls="", color=C["primaria"], label="mediana 1961–2025"),
+    leg = [Line2D([], [], marker="o", ls="", color=C["primaria"], label=f"mediana 1961–{FIM_CHUVA}"),
            Patch(facecolor=C["fundo_suave"], edgecolor=C["primaria"], lw=0.6, label="metade central dos anos (P25–P75)"),
            Line2D([], [], color=C["contexto"], lw=1.0, label="8 em cada 10 anos (P10–P90)"),
            Line2D([], [], marker="D", ls="", markerfacecolor="white", markeredgecolor=C["laranja"], label="normal 1991–2020 (INMET)")]
     ax.legend(handles=leg, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 1.02))
     ax.set_ylim(0, q[0.9].max() * 1.28)
-    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–2025; {FONTE_NORMAIS}.")
+    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–{FIM_CHUVA}; {FONTE_NORMAIS}.")
     return fig, {"produto": [P / "clima_br-dwgd_1961-2025_mensal.csv", P / "clima_inmet-normais_1961-2020_mensal.csv"],
                  "fonte": "Xavier, Scanlon, King e Alves (2022), BR-DWGD v3.2.4; INMET, Normais Climatológicas do Brasil 1991–2020",
-                 "ativos": "CA19 (livre); CA20 (livre)"}
+                 "ativos": "CA19 (livre); CA20 (livre)",
+                 "registro": {"figura": "2.1", "rodada": "lote 91; janela por variável no lote 122", "periodo_climatologia": [1961, FIM_CHUVA],
+                              "janela_por_variavel": NOTA_CHUVA,
+                              "mediana_mm": {MESES[i - 1]: round(float(v), 1) for i, v in q[0.5].items()},
+                              "p25_mm": {MESES[i - 1]: round(float(v), 1) for i, v in q[0.25].items()},
+                              "p75_mm": {MESES[i - 1]: round(float(v), 1) for i, v in q[0.75].items()},
+                              "p10_mm": {MESES[i - 1]: round(float(v), 1) for i, v in q[0.1].items()},
+                              "p90_mm": {MESES[i - 1]: round(float(v), 1) for i, v in q[0.9].items()},
+                              "substitui": f"climatologia 1961–{FIM_TESTE} (lotes 91 a 121, regra única)"}}
 
 
 def fig_2_2(saida):
@@ -141,8 +170,14 @@ def fig_2_2(saida):
     a = d.groupby("ano")["pr_pixel_urbano"].sum()
     n = normais()
     na = n[(n.variavel == "precipitacao_mm") & (n.mes == "ano")].set_index("periodo")["valor"]
-    fig, ax = E.nova_figura(9)
-    ax.bar(a.index, a.values, width=0.75, color=C["contexto"], zorder=2)
+    fig, ax = E.nova_figura(9, rodape_cm=0.95)
+    dentro = a.index <= FIM_CHUVA  # lote 122: chuva até o ano terminal da chuva
+    ax.bar(a.index[dentro], a.values[dentro], width=0.75, color=C["contexto"], zorder=2)
+    ax.bar(a.index[~dentro], a.values[~dentro], width=0.75, facecolor="white", edgecolor=C["contexto"], lw=0.7, zorder=2)
+    for ano_f in a.index[~dentro]:
+        ax.annotate(f"{ano_f}: ponta sem estação", (ano_f, a.loc[ano_f]), xytext=(2026.2, a.max() * 0.97), textcoords="data",
+                    ha="left", va="center", fontsize=E.TAM_TEXTO - 2, color=C["tinta2"],
+                    arrowprops=dict(arrowstyle="-", color=C["tinta2"], lw=0.5))
     estilos = {"1961-1990": ("-", C["tinta"]), "1981-2010": ("--", C["primaria"]), "1991-2020": (":", C["laranja"])}
     ys = afastar(list(na.values), 90)  # 90 mm: com a Plus Jakarta, 75 mm deixava os rótulos colados (rodada A23)
     for (per, v), yl in zip(na.items(), ys):
@@ -160,10 +195,15 @@ def fig_2_2(saida):
     ax.yaxis.set_major_formatter(FuncFormatter(E.milhar))
     ax.spines["bottom"].set_bounds(1959.5, 2025.5)
     ax.annotate("barras: total anual, BR-DWGD", (1961, a.max() * 1.02), fontsize=E.TAM_TEXTO - 0.5, color=C["tinta2"])
-    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–2025; normais: {FONTE_NORMAIS}.")
+    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–{FIM_CHUVA}; normais: {FONTE_NORMAIS}.\n{NOTA_CHUVA}.")
     return fig, {"produto": [P / "clima_br-dwgd_1961-2025_mensal.csv", P / "clima_inmet-normais_1961-2020_mensal.csv"],
                  "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4; INMET, Normais Climatológicas 1961–1990, 1981–2010 e 1991–2020",
-                 "ativos": "CA19 (livre); CA20 (livre)"}
+                 "ativos": "CA19 (livre); CA20 (livre)",
+                 "registro": {"figura": "2.2", "rodada": "lote 91; janela por variável no lote 122", "periodo_desenhado": [int(a.index.min()), int(a.index.max())],
+                              "janela_por_variavel": NOTA_CHUVA,
+                              "periodo_fora_do_teste": [int(x) for x in a.index[~dentro]],
+                              "total_anual_mm_fora": {int(k): round(float(v), 1) for k, v in a[~dentro].items()},
+                              "normais_mm": {k: float(v) for k, v in na.items()}}}
 
 
 def fig_2_3(saida):
@@ -174,14 +214,14 @@ def fig_2_3(saida):
     n = normais()
     n = n[(n.periodo == "1991-2020") & (n.mes != "ano")]
     arq_a = P / "clima_br-dwgd_1961-2025_anual.csv"
-    arq_t = P / "clima_br-dwgd-tendencia_1961-2025_anual.csv"
+    arq_t = P / f"clima_br-dwgd-tendencia_1961-{FIM_TESTE}_anual.csv"
     for arq in (arq_a, arq_t):
         if not arq.exists():
             raise Pendente(f"{rel(arq)} ausente: rode scripts/processamento/clima_capitulo2_series.py")
     an = pd.read_csv(arq_a).set_index("ano")
     tend = pd.read_csv(arq_t)
     tend = tend[tend.recorte == "pixel_urbano"].set_index(["variavel", "janela"])
-    fig, (a1, a2) = E.nova_figura(12, 2, 1, height_ratios=[1, 1.05], rodape_cm=1.15)
+    fig, (a1, a2) = E.nova_figura(12, 2, 1, height_ratios=[1, 1.05], rodape_cm=1.15)  # rodapé de 3 linhas
     x = np.arange(1, 13)
     series = [("temp_max_c", "máxima média", C["laranja"], "^", "-"), ("temp_media_c", "média", C["tinta"], "o", "--"),
               ("temp_min_c", "mínima média", C["primaria"], "v", ":")]
@@ -198,10 +238,14 @@ def fig_2_3(saida):
     retas = {}
     for var, col, nome, cor, mk in (("tmax_media", "tmax_media_pixel_urbano", "Tmax média anual", C["laranja"], "^"),
                                     ("tmin_media", "tmin_media_pixel_urbano", "Tmin média anual", C["primaria"], "v")):
-        y = an[col]
+        y_todo = an[col]
+        y = y_todo.loc[:FIM_TESTE]
         a2.plot(y.index, y.values, color=cor, marker=mk, markersize=2.0, lw=0.9)
-        rotulo_direito(a2, 2026, y.iloc[-1], nome, cor)
-        for janela, ls in (("1961-2025", "-"), ("1991-2025", "--")):
+        for ano_f, v_f in y_todo.loc[FIM_TESTE + 1:].items():  # ponta fora do teste, esmaecida (padrão da 11.1)
+            a2.plot([FIM_TESTE, ano_f], [y.iloc[-1], v_f], color=cor, lw=0.6, ls=":", alpha=0.6, zorder=2)
+            a2.scatter([ano_f], [v_f], s=9, marker=mk, facecolor="white", edgecolor=cor, lw=0.7, zorder=3)
+        rotulo_direito(a2, 2026, y_todo.iloc[-1], nome, cor)
+        for janela, ls in ((f"1961-{FIM_TESTE}", "-"), (f"{INICIO_RECENTE}-{FIM_TESTE}", "--")):
             t = tend.loc[(var, janela)]
             if t.p >= 0.05:
                 continue
@@ -227,19 +271,24 @@ def fig_2_3(saida):
     for ax, letra in ((a1, "a"), (a2, "b")):
         ax.text(-0.1, 1.0, f"({letra})", transform=ax.transAxes, ha="left", va="bottom", fontsize=E.TAM_TEXTO,
                 fontweight="bold", color=C["tinta"])
-    sem = [f"{v} {j}" for v, j in (("Tmin", "1961–2025"), ("Tmin", "1991–2025"))]
-    E.rodape(fig, f"Fonte: (a) {FONTE_NORMAIS}, normal 1991–2020; (b) {FONTE_DWGD}, 1961–2025.\n"
-                  "Retas: declividade de Sen onde Mann-Kendall dá p < 0,05 (linha cheia 1961–2025, tracejada 1991–2025; "
-                  "sem correção de autocorrelação).\nTmin sem tendência significativa nas duas janelas.")
+    sem = [f"{v} {j}" for v, j in (("Tmin", f"1961–{FIM_TESTE}"), ("Tmin", f"{INICIO_RECENTE}–{FIM_TESTE}"))]
+    E.rodape(fig, f"Fonte: (a) {FONTE_NORMAIS}, normal 1991–2020; (b) {FONTE_DWGD}, 1961–{FIM_TESTE}.\n"
+                  f"Retas: declividade de Sen onde Mann-Kendall dá p < 0,05 (linha cheia 1961–{FIM_TESTE}, tracejada {INICIO_RECENTE}–{FIM_TESTE}; "
+                  "sem correção de autocorrelação).\nTmin sem tendência significativa nas duas janelas. "
+                  f"{ANO_FORA} (marcador vazado) fora do período: célula sem estação de entrada após 17/08/{ANO_FORA}.")
     return fig, {"produto": [P / "clima_inmet-normais_1961-2020_mensal.csv", arq_a, arq_t],
                  "fonte": "INMET, Normais Climatológicas do Brasil 1991–2020, estação 83927; Xavier et al. (2022), BR-DWGD v3.2.4; "
                           "teste de Mann-Kendall e estimador de Sen (1968)",
                  "ativos": "CA20 (livre); CA19 (livre)",
-                 "registro": {"figura": "2.3", "rodada": "A69",
+                 "registro": {"figura": "2.3", "rodada": "A69; janela 1961–2024 no lote 91",
                               "paineis": {"a": "normal 1991–2020 da estação 83927: máxima média, média compensada e mínima média, por mês",
-                                          "b": "Tmax e Tmin médias anuais do pixel urbano do BR-DWGD, 1961–2025, com reta de Sen onde p < 0,05"},
+                                          "b": f"Tmax e Tmin médias anuais do pixel urbano do BR-DWGD, 1961–{FIM_TESTE} ({ANO_FORA} esmaecido, fora do teste), com reta de Sen onde p < 0,05"},
                               "retas_desenhadas": retas, "sem_reta": sem,
-                              "ressalva": "o painel (b) não traz temperatura média: o BR-DWGD não tem média compensada"}}
+                              "ressalva": "o painel (b) não traz temperatura média: o BR-DWGD não tem média compensada",
+                              "por_que_2025_fora": f"janela por variável (lote 122): {POR_QUE_TEMP}; a entrada de temperatura é a A809, "
+                                                   "na célula vizinha ao pixel urbano, que falha a partir de 18/08/2025 e já vinha "
+                                                   "degradada de março a agosto de 2025 (o rodapé da figura, de antes do lote 122, diz "
+                                                   "'célula sem estação de entrada': a estação nunca esteve dentro da célula)"}}
 
 
 def fig_2_4(saida):
@@ -371,18 +420,31 @@ def plt_rect(xy, w=1.0, h=1.0, ec="white", fc="none", hatch=None, lw=0.4, z=3):
 
 # ---------------------------------------------------------------- capítulo 3
 def fig_3_3(saida):
-    r = pd.read_csv(P / "rio_regua_1940-2026_anual.csv")
-    r = r[~r["ano_parcial_ou_lacuna"]]  # só anos completos; exclui 2026 (cheia em curso)
+    todos = pd.read_csv(P / "rio_regua_1940-2026_anual.csv")
+    jan = regua_janela(todos)  # lote 92: a mesma janela dos testes (anos completos)
+    r = todos[todos.ano.isin(jan["anos_completos"])]
     n = len(r)
+    if n != jan["n_anos_completos"] or n != int((~todos["ano_parcial_ou_lacuna"]).sum()):
+        raise ValueError("conjunto de anos completos da 3.3 difere da regra da régua")
     s = r.sort_values("maxima_cm", ascending=False).reset_index(drop=True)
     s["tr"] = (n + 1) / (s.index + 1)  # posição de plotagem de Weibull
     arq_sgb = P / "cotas-inundacao_sgb_atual_cota-tempo-retorno.csv"
     sgb = pd.read_csv(arq_sgb).sort_values("cota_cm")
-    fig, ax = E.nova_figura(9)
+    fig, ax = E.nova_figura(9, rodape_cm=1.3)  # lote 93: rodapé de três linhas
     ax.scatter(s.tr, s.maxima_cm, s=11, color=C["primaria"], marker="o", zorder=3,
                label=f"máxima anual observada ({int(r.ano.min())}–{int(r.ano.max())}, {n} anos completos)")
     ax.scatter(sgb.tr_anos, sgb.cota_cm, s=34, marker="s", facecolor="white", edgecolor=C["laranja"], lw=1.3, zorder=4,
                label="cotas mapeadas pelo SGB")
+    # lote 93: o ano em curso é só o nível alcançado, linha horizontal tracejada sem posição no eixo do tempo de
+    # retorno (o círculo do lote 92 dava a 2026 um TR interpolado, que o leitor lia no eixo)
+    c = todos[todos.ano == jan["ano_em_curso"]].iloc[0]
+    corte = regua_corte(P)
+    ax.axhline(c.maxima_cm, color=C["destaque"], ls="--", lw=0.9, zorder=2)
+    ax.annotate(f"{int(c.ano)}, em curso (até {corte['rotulo']}): {E.milhar(round(c.maxima_cm))} cm, o nível alcançado;\n"
+                "nenhum tempo de retorno lhe é atribuído (fora da conta)", (0.99, c.maxima_cm),
+                xycoords=("axes fraction", "data"), xytext=(0, 3), textcoords="offset points", ha="right", va="bottom",
+                fontsize=E.TAM_TEXTO - 1.5, color=C["destaque"], zorder=6,
+                bbox=dict(boxstyle="square,pad=0.1", facecolor="white", edgecolor="none"))
     # cotas baixas: rótulo na área vazia abaixo da curva, com linha de chamada; altas: acima, à esquerda
     destino_baixas = {833: (10, 640), 952: (10, 740)}
     for _, g in sgb.iterrows():
@@ -401,17 +463,41 @@ def fig_3_3(saida):
     ax.set_xlabel("Tempo de retorno (anos, escala logarítmica)")
     ax.set_ylabel("Cota na régua (cm)")
     ax.yaxis.set_major_formatter(FuncFormatter(E.milhar))
+    # lote 93: com o rodapé de três linhas o eixo encolheu e o rótulo de 1.205 cm encostava na legenda; folga no topo
+    ax.set_ylim(top=s.maxima_cm.max() * 1.07)
     ax.grid(axis="x", visible=True, which="major")
     ax.legend(loc="upper left")
-    E.rodape(fig, "Fonte: ANA, estação 77150000 (máximas anuais; tempo de retorno empírico de Weibull); SGB (2023), cotas por tempo de retorno.")
+    E.rodape(fig, "Fonte: ANA, estação 77150000 (máximas anuais; tempo de retorno empírico de Weibull); SGB (2023), cotas por tempo de retorno.\n"
+                  + nota_janela_regua(jan, "Conta só com")
+                  + f"\nLinha tracejada: o nível alcançado em {int(c.ano)}, ano em curso, sem tempo de retorno atribuído.")
     return fig, {"produto": [P / "rio_regua_1940-2026_anual.csv", arq_sgb],
                  "fonte": "ANA, HidroWeb, estação fluviométrica 77150000; SGB (2023), manchas de inundação de Uruguaiana (cotas e tempos de retorno)",
-                 "ativos": "IN04 (livre); IN01 (livre, só os atributos cota e TR)"}
+                 "ativos": "IN04 (livre); IN01 (livre, só os atributos cota e TR)",
+                 "registro": {"figura": "3.3", "rodada": "lote 92", **registro_janela_regua(jan),
+                              "ano_em_curso_no_desenho": "linha horizontal tracejada na altura da máxima; sem posição no eixo do "
+                                                         "tempo de retorno (lote 93)",
+                              "ano_em_curso_maxima_cm": float(c.maxima_cm),
+                              "corte_ano_em_curso": corte["data"], "corte_fonte": corte["fonte"]}}
 
 
 
 # ---------------------------------------------------------------- capítulo 3 e 12: máximas anuais da régua
-CORTE_2026 = "31/10/2026"  # rótulo do ano parcial; a máxima de 2026 (16/10) não muda com o corte
+
+
+def nota_janela_regua(jan: dict, inicio: str = "Testes de tendência só sobre") -> str:
+    """Linha de rodapé com a janela de teste da régua (lote 92), montada da regra, sem redigitar anos."""
+    ini, fim = jan["janela_longa"]
+    baixa = " e ".join(map(str, jan["fora_por_cobertura"]))
+    sem = f"; {', '.join(map(str, jan['sem_registro']))} não tem registro" if jan["sem_registro"] else ""
+    return (f"{inicio} os {jan['n_anos_completos']} anos completos, {ini}–{fim}: saem {baixa} (menos de 80 % dos dias) "
+            f"e {jan['ano_em_curso']} (em curso){sem}.")
+
+
+def registro_janela_regua(jan: dict) -> dict:
+    ini, fim = jan["janela_longa"]
+    return {"janela_de_teste": f"{ini}-{fim}", "n_anos_completos": jan["n_anos_completos"],
+            "fora_por_cobertura_pct": jan["fora_por_cobertura"], "sem_registro": jan["sem_registro"],
+            "ano_em_curso": jan["ano_em_curso"], "ano_em_curso_no_desenho": "vazado, com chamada; fora do teste"}
 
 
 def regua_anual() -> pd.DataFrame:
@@ -421,7 +507,7 @@ def regua_anual() -> pd.DataFrame:
 
 
 def barras_maximas(ax, r, cor_cheia=None, cor_barra=None):
-    """Barras das máximas anuais: ano completo cheio, lacuna pontilhada, ano corrente hachurado."""
+    """Barras das máximas anuais: ano completo cheio, lacuna pontilhada, ano em curso vazado (lote 92, padrão do lote 91)."""
     ult = int(r.ano.max())
     ok = r[~r.ano_parcial_ou_lacuna]
     lac = r[r.ano_parcial_ou_lacuna & (r.ano != ult)]
@@ -429,7 +515,7 @@ def barras_maximas(ax, r, cor_cheia=None, cor_barra=None):
     cb = cor_barra or C["primaria"]
     ax.bar(ok.ano, ok.maxima_cm, width=0.75, color=cb, zorder=2)
     ax.bar(lac.ano, lac.maxima_cm, width=0.75, facecolor="white", edgecolor=cb, hatch="....", lw=0.5, zorder=2)
-    ax.bar(cor.ano, cor.maxima_cm, width=0.75, facecolor="white", edgecolor=cor_cheia or C["laranja"], hatch="////", lw=0.8, zorder=3)
+    ax.bar(cor.ano, cor.maxima_cm, width=0.75, facecolor="white", edgecolor=cor_cheia or C["laranja"], lw=0.9, zorder=3)
     ax.axhline(850, color=C["destaque"], ls="--", lw=0.9, zorder=4)
     ax.set_ylabel("Máxima anual na régua (cm)")
     ax.yaxis.set_major_formatter(FuncFormatter(E.milhar))
@@ -439,11 +525,16 @@ def barras_maximas(ax, r, cor_cheia=None, cor_barra=None):
 
 def fig_3_2(saida):
     r = regua_anual()
-    fig, ax = E.nova_figura(9)
+    jan = regua_janela(r)
+    fig, ax = E.nova_figura(9, rodape_cm=0.95)
     ok, lac, cor = barras_maximas(ax, r)
+    if sorted(ok.ano) != jan["anos_completos"] or int(cor.ano.iloc[0]) != jan["ano_em_curso"]:
+        raise ValueError("barras da 3.2 diferem da regra da régua")
     c = cor.iloc[0]
     d = pd.to_datetime(c.maxima_data)
-    ax.annotate(f"{int(c.ano)}, até {CORTE_2026}:\ncheia de outubro, {E.milhar(round(c.maxima_cm))} cm em {d:%d/%m}",
+    corte = regua_corte(P)  # lote 93: último dia da série, não data fixa
+    CORTE_2026 = corte["rotulo"]
+    ax.annotate(f"{int(c.ano)}, em curso (até {CORTE_2026}), fora do teste:\ncheia de outubro, {E.milhar(round(c.maxima_cm))} cm em {d:%d/%m}",
                 (c.ano, c.maxima_cm), xytext=(2028.5, r.maxima_cm.max() * 1.13), textcoords="data", ha="right", va="center",
                 fontsize=E.TAM_TEXTO - 1.5, color=C["laranja"], zorder=6,
                 bbox=dict(boxstyle="square,pad=0.15", facecolor="white", edgecolor="none"),
@@ -454,21 +545,28 @@ def fig_3_2(saida):
     acima = int((ok.maxima_cm > 850).sum())
     leg = [Patch(color=C["primaria"], label=f"ano completo ({acima} de {len(ok)} passaram de 850 cm)"),
            Patch(facecolor="white", edgecolor=C["primaria"], hatch="....", lw=0.5, label="ano com menos de 80 % dos dias"),
-           Patch(facecolor="white", edgecolor=C["laranja"], hatch="////", lw=0.8, label=f"{int(c.ano)}: parcial, até {CORTE_2026}"),
+           Patch(facecolor="white", edgecolor=C["laranja"], lw=0.9, label=f"{int(c.ano)}: em curso, até {CORTE_2026}; fora do teste"),
            Line2D([], [], color=C["destaque"], ls="--", lw=0.9, label="850 cm: a água começa a entrar na cidade")]
     ax.legend(handles=leg, loc="upper left", bbox_to_anchor=(0, 0.93), fontsize=E.TAM_TEXTO - 1.5)
     ax.set_ylim(0, r.maxima_cm.max() * 1.22)
     eixo_anos(ax)
-    E.rodape(fig, "Fonte: ANA, estação 77150000: maior leitura das 7h/17h (série histórica; 2015 com dado bruto) e telemetria de 15 min em 2026.")
+    E.rodape(fig, "Fonte: ANA, estação 77150000: maior leitura das 7h/17h (série histórica; 2015 com dado bruto) e telemetria de 15 min em 2026.\n"
+                  + nota_janela_regua(jan))
     return fig, {"produto": [P / "rio_regua_1940-2026_anual.csv"],
                  "fonte": "ANA, HidroWeb e telemetria, estação fluviométrica 77150000 (Uruguaiana)",
-                 "ativos": "IN04 (livre); máximas derivadas da régua diária, não do arquivo de IN06"}
+                 "ativos": "IN04 (livre); máximas derivadas da régua diária, não do arquivo de IN06",
+                 "registro": {"figura": "3.2", "rodada": "lote 92", **registro_janela_regua(jan),
+                              "anos_completos_acima_850": acima, "ano_em_curso_maxima_cm": float(c.maxima_cm),
+                              "ano_em_curso_maxima_data": str(c.maxima_data),
+                              "corte_ano_em_curso": corte["data"], "corte_fonte": corte["fonte"]}}
 
 
 def fig_12_2(saida):
     r = regua_anual()
-    t = pd.read_csv(P / "rio_tendencia-regua_1940-2026_anual.csv")
-    t = t[(t.variavel == "maxima_cm") & (t.cenario == "todos_os_anos")].set_index("periodo")
+    # lote 92: fora do registro de figuras; lê o produto novo (só anos completos)
+    t = pd.read_csv(P / "rio_tendencia-regua_1942-2025_anual.csv")
+    t = t[(t.variavel == "maxima_cm") & (t.cenario == "anos_completos")].set_index("periodo")
+    t.index = t.index.map({"1942-2025": "1940-2026", "1991-2025": "1991-2026"})  # chaves antigas dos estilos abaixo
     fig, ax = E.nova_figura(10, rodape_cm=0.95)
     barras_maximas(ax, r, cor_barra=C["base"])
     estilos = {"1940-2026": (C["tinta"], "-", C["contexto"], 0.30), "1991-2026": (C["laranja"], "--", C["laranja"], 0.15)}
@@ -493,7 +591,7 @@ def fig_12_2(saida):
                     arrowprops=dict(arrowstyle="-", color=cor, lw=0.5), zorder=8)
     leg = [Line2D([], [], color=C["tinta"], lw=1.6, label="reta de Sen, 1940–2026 (faixa: IC 95 %)"),
            Line2D([], [], color=C["laranja"], lw=1.6, ls="--", label="reta de Sen, 1991–2026 (faixa: IC 95 %)"),
-           Patch(facecolor="white", edgecolor=C["laranja"], hatch="////", lw=0.8, label=f"2026 parcial, até {CORTE_2026}"),
+           Patch(facecolor="white", edgecolor=C["laranja"], hatch="////", lw=0.8, label=f"2026 parcial, até {regua_corte(P)['rotulo']}"),
            Line2D([], [], color=C["destaque"], ls="--", lw=0.9, label="850 cm: a água começa a entrar na cidade")]
     ax.legend(handles=leg, loc="upper left", fontsize=E.TAM_TEXTO - 1.5, ncol=1)
     ax.set_ylim(0, r.maxima_cm.max() * 1.3)
@@ -504,7 +602,7 @@ def fig_12_2(saida):
                   f"{E.num(l1.sen_ic95_sup_por_10_anos)}), p = {E.num(l1.mk_p, 3)}; "
                   f"1991–2026 ({int(l2.n_anos)} anos): +{E.num(l2.sen_por_10_anos)} (IC 95 %: {E.num(l2.sen_ic95_inf_por_10_anos)} a "
                   f"{E.num(l2.sen_ic95_sup_por_10_anos)}), p = {E.num(l2.mk_p, 3)}.".replace(": -", ": −"))
-    return fig, {"produto": [P / "rio_regua_1940-2026_anual.csv", P / "rio_tendencia-regua_1940-2026_anual.csv"],
+    return fig, {"produto": [P / "rio_regua_1940-2026_anual.csv", P / "rio_tendencia-regua_1942-2025_anual.csv"],
                  "fonte": "ANA, estação fluviométrica 77150000; teste de Mann-Kendall e estimador de Sen (1968)",
                  "ativos": "IN04 (livre); máximas derivadas da régua diária, não do arquivo de IN06"}
 
@@ -590,44 +688,81 @@ def fig_6_1(saida):
 
 
 def fig_6_2(saida):
+    # Rodada A61: três painéis com eixo de anos comum — (a) área colhida e produção; (b) rendimento médio PUBLICADO pelo
+    # IBGE (variável 112, nunca produção / área), a ponte entre área e produção; (c) valor por tonelada desde 1995.
     arq = P / "arroz-producao_ibge-pam5457_1974-2025_anual.csv"
     a = pd.read_csv(arq).set_index("ano")
     col_real = [c for c in a.columns if c.startswith("valor_por_t_reais_de_")][0]
     base = col_real.rsplit("_", 1)[1]
     nom, real = a["valor_por_t_reais_nominal"].dropna(), a[col_real].dropna()
+    rend = a["rendimento_medio_kg_ha_ibge"].dropna()
+    if len(rend) != len(a):
+        raise ValueError("rendimento publicado ausente em algum ano do produto do arroz")
     salto = 100 * (nom[2021] / nom[2020] - 1)
-    ano_max_nom, ano_max_real = int(nom.idxmax()), int(real.idxmax())
-    fig, axs = E.nova_figura(10, mosaico=[["area", "valor"], ["prod", "valor"]], width_ratios=[1.15, 1])
-    a1, a2, a3 = axs["area"], axs["prod"], axs["valor"]
-    a1.bar(a.index, a["area_colhida_ha"] / 1000, width=0.7, color=C["primaria"], zorder=2)
-    a1.set_ylabel("Área colhida\n(mil ha)")
-    a2.plot(a.index, a["producao_t"] / 1000, color=C["tinta"], marker="o", markersize=1.8)
-    a2.set_ylabel("Produção (mil t)")
-    a1.sharex(a2)
-    a1.tick_params(labelbottom=False)
-    a2.set_xticks(range(1975, 2030, 10))
-    for ax in (a1, a2):
-        ax.set_ylim(0, None)
-        ax.axvline(2021, color=C["laranja"], ls="--", lw=0.7, zorder=1)
-    a3.plot(nom.index, nom.values, color=C["laranja"], marker="o", markersize=2.2, ls="-", label="nominal (R$ do ano)")
-    a3.plot(real.index, real.values, color=C["primaria"], marker="s", markersize=2.2, ls="--",
+    ano_max_nom, ano_max_real, ano_max_rend = int(nom.idxmax()), int(real.idxmax()), int(rend.idxmax())
+    var_area = 100 * (a.loc[2021, "area_colhida_ha"] / a.loc[2020, "area_colhida_ha"] - 1)
+    # o texto da anotação afirma "o maior da série" e "área estável": só desenha se os dados confirmarem
+    if ano_max_rend != 2021 or abs(var_area) >= 5:
+        raise ValueError(f"anotação de 2021 não confere: rendimento máximo em {ano_max_rend}, área {var_area:+.1f} %")
+    fig, (a1, a2, a3) = E.nova_figura(15, 3, 1, sharex=True, height_ratios=[1.05, 0.8, 1.15], rodape_cm=0.85)
+    # (a) área colhida (barras, eixo da esquerda) e produção (linha, eixo da direita)
+    a1.bar(a.index, a["area_colhida_ha"] / 1000, width=0.7, color=C["primaria"], alpha=0.85, zorder=2, label="área colhida (mil ha)")
+    a1.set_ylabel("Área colhida\n(mil ha)", color=C["primaria"])
+    a1.set_ylim(0, None)
+    a1b = a1.twinx()
+    a1b.plot(a.index, a["producao_t"] / 1000, color=C["tinta"], marker="o", markersize=1.8, lw=1.1, zorder=3, label="produção (mil t)")
+    a1b.set_ylabel("Produção\n(mil t)", color=C["tinta"])
+    a1b.set_ylim(0, a["producao_t"].max() / 1000 * 1.18)
+    a1b.spines["right"].set_visible(True)
+    a1b.grid(False)
+    h1, l1 = a1.get_legend_handles_labels()
+    h2, l2 = a1b.get_legend_handles_labels()
+    a1.legend(h1 + h2, l1 + l2, loc="upper left", ncol=2, frameon=False, fontsize=E.TAM_TEXTO - 1.5)
+    a1.set_ylim(0, a["area_colhida_ha"].max() / 1000 * 1.32)
+    # (b) rendimento médio publicado
+    a2.plot(rend.index, rend.values, color=C["verde"], marker="o", markersize=1.8, lw=1.1)
+    a2.plot([2021], [rend[2021]], marker="o", markersize=4.2, mfc="none", mec=C["laranja"], mew=1.0, zorder=4)
+    a2.annotate(f"{E.milhar(rend[2021])} kg/ha", (2021, rend[2021]), xytext=(-5, 1), textcoords="offset points",
+                ha="right", va="center", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
+    a2.set_ylabel("Rendimento\n(kg/ha)")
+    a2.yaxis.set_major_formatter(FuncFormatter(E.milhar))
+    a2.set_ylim(0, rend.max() * 1.15)
+    # (c) valor por tonelada desde 1995
+    a3.plot(nom.index, nom.values, color=C["laranja"], marker="o", markersize=1.8, ls="-", label="nominal (R$ do ano)")
+    a3.plot(real.index, real.values, color=C["primaria"], marker="s", markersize=1.8, ls="--",
             label=f"deflacionado pelo IPCA (R$ de {base})")
-    a3.axvline(2021, color=C["laranja"], ls="--", lw=0.7, zorder=1)
-    a3.set_ylabel("Valor da produção por tonelada (R$)")
+    a3.set_ylabel("Valor por\ntonelada (R$)")
     a3.yaxis.set_major_formatter(FuncFormatter(E.milhar))
-    a3.set_ylim(0, max(nom.max(), real.max()) * 1.32)
-    a3.set_xticks(range(1995, 2030, 10))
-    a3.legend(loc="upper left", fontsize=E.TAM_TEXTO - 1.5)
-    a3.annotate(f"2021: +{E.num(salto, 0)} % sobre 2020\nmaior nominal: {ano_max_nom}\n"
-                f"maior deflacionado: {ano_max_real}", (2021, a3.get_ylim()[1] * 0.70), xytext=(-4, 0),
-                textcoords="offset points", ha="right", va="top", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
-    E.rodape(fig, "Fonte: IBGE, PAM (SIDRA 5457), arroz em casca; valor por tonelada desde 1995 (real), "
-                  "deflacionado pela média anual do IPCA (SIDRA 1737).")
+    a3.set_ylim(0, max(nom.max(), real.max()) * 1.12)
+    a3.legend(loc="upper left", fontsize=E.TAM_TEXTO - 1.5, frameon=False)
+    # anotação de 2021 no vazio de 1974–1994 do painel (c), onde ainda não há valor em real
+    a3.text(0.008, 0.62, f"2021: rendimento de {E.milhar(rend[2021])} kg/ha,\no maior da série, em área estável\n"
+                         f"preço nominal +{E.num(salto, 0)} % sobre 2020\n"
+                         f"maior nominal: {ano_max_nom}\nmaior deflacionado: {ano_max_real}",
+            transform=a3.transAxes, ha="left", va="top", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"], linespacing=1.25)
+    for ax in (a1, a2, a3):
+        ax.axvline(2021, color=C["laranja"], ls="--", lw=0.7, zorder=1)
+    for ax, letra in ((a1, "a"), (a2, "b"), (a3, "c")):
+        ax.text(-0.13, 1.0, f"({letra})", transform=ax.transAxes, ha="left", va="bottom", fontsize=E.TAM_TEXTO,
+                fontweight="bold", color=C["tinta"])
+    a3.set_xlim(a.index.min() - 1, a.index.max() + 1)  # 1974–2025, o mesmo nos três painéis
+    a3.set_xticks(range(1975, 2030, 5))
+    E.rodape(fig, "Fonte: IBGE, PAM (SIDRA 5457), arroz em casca; rendimento médio publicado pelo IBGE (variável 112);\n"
+                  "valor por tonelada desde 1995 (real), deflacionado pela média anual do IPCA (SIDRA 1737).")
+    painel_b = {int(k): float(v) for k, v in rend.items()}
     return fig, {"produto": [arq], "fonte": "IBGE, Produção Agrícola Municipal (SIDRA 5457); IBGE, IPCA (SIDRA 1737)",
                  "ativos": "EV02 (livre); EV10 (livre)",
                  "nota": f"2021 +{salto:.1f}% sobre 2020; maior nominal {ano_max_nom} (R$ {nom.max():.0f}/t); "
                          f"maior deflacionado {ano_max_real} (R$ {real.max():.0f}/t de {base}); "
-                         f"2021 deflacionado R$ {real[2021]:.0f}/t"}
+                         f"2021 deflacionado R$ {real[2021]:.0f}/t; rendimento 2021 {rend[2021]:.0f} kg/ha (máximo)",
+                 "registro": {"figura": "6.1", "rodada": "A61",
+                              "paineis": {"a": "área colhida (mil ha, barras) e produção (mil t, linha, eixo da direita), 1974–2025",
+                                          "b": "rendimento médio publicado pelo IBGE (variável 112, kg/ha), 1974–2025",
+                                          "c": f"valor da produção por tonelada, nominal e em R$ de {base} (IPCA), {int(nom.index.min())}–{int(nom.index.max())}"},
+                              "conferencia_painel_b": {"2020": painel_b[2020], "2021": painel_b[2021], "maximo_ano": ano_max_rend,
+                                                       "maximo_kg_ha": painel_b[ano_max_rend]},
+                              "variacao_area_2020_2021_pct": round(var_area, 1),
+                              "painel_c_inicio": int(nom.index.min())}}
 
 
 def fig_6_3(saida):
@@ -658,22 +793,32 @@ def fig_6_4(saida):
     arq_r = P / "rendimento-domiciliar-per-capita_ibge-censo_2022_municipio-uf-brasil.csv"
     c = pd.read_csv(arq)
     rd = pd.read_csv(arq_r, dtype={"codigo": str})
-    fig, axs = E.nova_figura(9, mosaico=[["fam", "renda"]], width_ratios=[2.1, 1])
+    # Rodada A55: CadÚnico é ESTOQUE numa data, não acumulação no ano; o último ponto (mês != dezembro) é valor completo
+    # de outro mês de referência: barra cheia, losango por cima, rótulo do eixo com o mês. Sem hachura.
+    fig, axs = E.nova_figura(9, mosaico=[["fam", "renda"]], width_ratios=[2.1, 1], rodape_cm=0.85)
     ax, ar = axs["fam"], axs["renda"]
-    parcial = c["parcial"].astype(str).str.lower() == "true"
-    ult = c[parcial]
-    ax.bar(c.ano[~parcial], c.familias_cadastradas[~parcial], width=0.65, color=C["primaria"], zorder=2, label="dezembro")
-    ax.bar(c.ano[parcial], c.familias_cadastradas[parcial], width=0.65, facecolor="white", edgecolor=C["primaria"],
-           hatch="////", lw=0.6, zorder=2,
-           label=f"{int(ult.ano.iloc[0])}: último mês disponível ({MESES[int(ult.mes.iloc[0]) - 1]})" if len(ult) else None)
-    for xx, v in zip(c.ano, c.familias_cadastradas):
-        ax.annotate(E.num(v / 1000), (xx, v), xytext=(0, 2), textcoords="offset points",
+    if not (c.loc[c.mes != 12, "ano"] == c.ano.max()).all():
+        raise Pendente("CadÚnico: há ponto fora de dezembro antes do último ano")
+    outro = c[c.mes != 12]
+    ax.bar(c.ano, c.familias_cadastradas, width=0.65, color=C["primaria"], zorder=2)
+    leg = [Patch(color=C["primaria"], label="famílias cadastradas em dezembro")]
+    if len(outro):
+        o_ = outro.iloc[0]
+        mes_abrev = MESES[int(o_.mes) - 1].lower()[:3]
+        ax.plot(o_.ano, o_.familias_cadastradas, ls="", marker="D", ms=5, mfc="white", mec=C["tinta"], mew=1.0, zorder=4)
+        leg.append(Line2D([], [], ls="", marker="D", ms=5, mfc="white", mec=C["tinta"], mew=1.0,
+                          label=f"{mes_abrev}/{int(o_.ano)}: retrato de {MESES_EXTENSO[int(o_.mes) - 1]}, outro mês de referência"))
+    for xx, v, m in zip(c.ano, c.familias_cadastradas, c.mes):
+        ax.annotate(E.num(v / 1000), (xx, v), xytext=(0, 2 if m == 12 else 6), textcoords="offset points",
                     ha="center", fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"])
     ax.set_ylabel("Famílias no Cadastro Único")
     ax.yaxis.set_major_formatter(FuncFormatter(E.milhar))
-    ax.set_xticks(range(2012, 2027, 2))
+    ticks = list(range(int(c.ano.min()), int(c.ano.max()) + 1, 2))
+    rot_ticks = [f"{MESES[int(outro.mes.iloc[0]) - 1].lower()[:3]}/{t}" if len(outro) and t == int(outro.ano.iloc[0]) else str(t)
+                 for t in ticks]
+    ax.set_xticks(ticks, rot_ticks)
     ax.tick_params(axis="x", labelsize=E.TAM_TEXTO - 1.5)
-    ax.legend(loc="upper left", fontsize=E.TAM_TEXTO - 1.5)
+    ax.legend(handles=leg, loc="upper left", fontsize=E.TAM_TEXTO - 1.5)
     ax.set_ylim(0, c.familias_cadastradas.max() * 1.25)
     # rendimento: município destacado, RS e Brasil como referência
     ordem = rd.sort_values("nivel", key=lambda s: s.map({"Município": 0, "Unidade da Federação": 1, "Brasil": 2}))
@@ -690,7 +835,10 @@ def fig_6_4(saida):
     ar.set_xlabel("Rendimento domiciliar per capita,\nCenso 2022 (R$ por mês)", fontsize=E.TAM_TEXTO - 1)
     ar.grid(axis="y", visible=False)
     ar.grid(axis="x", visible=True)
-    E.rodape(fig, "Fonte: MDS, RI v3 (famílias no CadÚnico; rótulos em mil); IBGE, Censo 2022 (SIDRA 10295, rendimento médio domiciliar per capita).")
+    nota_mes = (f"pontos de dezembro; o último é retrato de {MESES_EXTENSO[int(outro.mes.iloc[0]) - 1]} de {int(outro.ano.iloc[0])}"
+                if len(outro) else "pontos de dezembro")
+    E.rodape(fig, f"Fonte: MDS, RI v3 (famílias no CadÚnico, {nota_mes}; rótulos em mil);\n"
+                  "IBGE, Censo 2022 (SIDRA 10295, rendimento médio domiciliar per capita).")
     return fig, {"produto": [arq, arq_r],
                  "fonte": "MDS, Relatório de Informações (RI v3); IBGE, Censo Demográfico 2022, SIDRA tabela 10295",
                  "ativos": "EV05 (livre); PD15 (livre)"}
@@ -749,28 +897,76 @@ def painel(nome: str) -> pd.DataFrame:
 
 
 def fig_7_2(saida):
+    # Rodada A48: duas séries por painel (total e respiratória), barras lado a lado no mesmo eixo, sem eixo
+    # secundário e sem empilhar; parcela respiratória do primeiro e do último ano calculada das duas colunas.
     arq_o = P / "obitos_sim-datasus_2010-2025_anual.csv"
     arq_h = P / "internacoes_sih-datasus_2010-2025_anual.csv"
-    o = pd.read_csv(arq_o)
+    o = pd.read_csv(arq_o).set_index("ano")
     o["preliminar"] = o["preliminar"].astype(str).str.lower() == "true"
-    h = pd.read_csv(arq_h).set_index("ano")["internacoes_total"]
-    ref = painel("saude_sih_serie_anual").set_index("ano")["internacoes_total"]
-    if not (ref.reindex(h.index) == h).all():
-        raise Pendente("soma anual do SIH difere do painel saude_sih_serie_anual")
-    fig, (a1, a2) = E.nova_figura(10, 2, 1, sharex=True)
-    for ax, x, y, prel, rot in [(a1, o.ano, o.obitos_total, o.preliminar, "Óbitos\n(residentes)"),
-                                (a2, h.index, h.values, np.zeros(len(h), bool), "Internações\n(residentes)")]:
-        prel = np.asarray(prel)
-        ax.bar(np.asarray(x)[~prel], np.asarray(y)[~prel], width=0.65, color=C["primaria"], zorder=2)
-        if prel.any():
-            ax.bar(np.asarray(x)[prel], np.asarray(y)[prel], width=0.65, facecolor="white", edgecolor=C["primaria"],
-                   hatch="////", lw=0.6, zorder=2)
-            ax.annotate("preliminar", (np.asarray(x)[prel][0], np.asarray(y)[prel][0]), xytext=(0, 3),
-                        textcoords="offset points", ha="center", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"])
+    h = pd.read_csv(arq_h).set_index("ano")
+    for col_h, col_ref in (("internacoes_total", "internacoes_total"), ("internacoes_respiratorias", "internacoes_respiratorias")):
+        ref = painel("saude_sih_serie_anual").set_index("ano")[col_ref]
+        if not (ref.reindex(h.index) == h[col_h]).all():
+            raise Pendente(f"soma anual do SIH ({col_h}) difere do painel saude_sih_serie_anual")
+    ref_o = painel("saude_sim_serie_anual").set_index("ano")
+    for col in ("obitos_total", "obitos_respiratorios"):
+        if not (ref_o[col].reindex(o.index) == o[col]).all():
+            raise Pendente(f"série do SIM ({col}) difere do painel saude_sim_serie_anual")
+    import matplotlib.patheffects as pe
+    # Rodada A54, regra do livro: a série termina no último ano CONSOLIDADO da fonte. O SIM de 2025 vem do arquivo
+    # PRELIM e sai da figura (fica dito na seção de fontes do capítulo); o SIH de 2025 é consolidado e fica.
+    ult_sim = int(o.index[~o["preliminar"]].max())
+    o = o.loc[o.index <= ult_sim]
+    if o["preliminar"].any():
+        raise Pendente("ano preliminar do SIM antes do último consolidado")
+    # Rodada A49: terceiro painel (c) com a parcela respiratória de óbitos e internações, eixo fixo 0–20 %.
+    fig, (a1, a2, a3) = E.nova_figura(15, 3, 1, sharex=True, height_ratios=[1, 1, 0.85])
+    cor_t, cor_r = E.CATEGORICAS[0], E.CATEGORICAS[1]
+    larg, desl = 0.38, 0.2
+    paineis = [(a1, o["obitos_total"], o["obitos_respiratorios"], "Óbitos\n(residentes)"),
+               (a2, h["internacoes_total"], h["internacoes_respiratorias"], "Internações\n(residentes)")]
+    parcelas, n_barras = {}, {}
+    for ax, tot, resp, rot in paineis:
+        anos = np.asarray(tot.index)
+        for serie, dx, cor in ((tot, -desl, cor_t), (resp, desl, cor_r)):
+            ax.bar(anos + dx, np.asarray(serie, float), width=larg, color=cor, zorder=2)
+        n_barras[rot.split("\n")[0]] = len(anos)
+        # parcela respiratória (%) do primeiro e do último ano, sobre a barra respiratória
+        pct = 100 * resp / tot
+        parcelas[rot.split("\n")[0]] = {int(a): round(float(pct[a]), 1) for a in (anos[0], anos[-1])}
+        for a in (anos[0], anos[-1]):
+            ax.annotate(f"{E.num(pct[a], 1)} %", (a + desl, resp[a]), xytext=(0, 2), textcoords="offset points",
+                        ha="center", va="bottom", fontsize=E.TAM_TEXTO - 1.5, color=cor_r, fontweight="bold",
+                        path_effects=[pe.withStroke(linewidth=2.2, foreground="white")], zorder=5)
         ax.set_ylabel(rot)
+        ax.set_ylim(0, float(tot.max()) * 1.15)
         ax.yaxis.set_major_formatter(FuncFormatter(E.milhar))
-    a2.set_xticks(range(2010, 2026, 2))
-    E.rodape(fig, "Fonte: DATASUS — SIM (óbitos, 2025 preliminar) e SIH/SUS (internações), por município de residência, 2010–2025.")
+    a1.legend(handles=[Patch(color=cor_t, label="total"),
+                       Patch(color=cor_r, label="causas respiratórias (CID-10 J00–J99); % = parcela respiratória")],
+              loc="upper left", ncol=2, frameon=False, fontsize=E.TAM_TEXTO - 1, handlelength=1.0)
+    a1.text(0.995, 0.80, f"SIM {ult_sim + 1} ainda preliminar na fonte", transform=a1.transAxes, ha="right", va="bottom",
+            fontsize=E.TAM_TEXTO - 1.5, color=C["tinta2"])
+    # (c) parcela respiratória (%), calculada das duas colunas de cada fonte
+    pct_o = 100 * o["obitos_respiratorios"] / o["obitos_total"]
+    pct_h = 100 * h["internacoes_respiratorias"] / h["internacoes_total"]
+    cor_o, cor_h = C["tinta"], C["primaria"]
+    a3.plot(pct_o.index, pct_o.values, color=cor_o, marker="o", ls="-", zorder=6, label="óbitos")  # por cima: 2021 (6,8 %) fica visível
+    a3.plot(pct_h.index, pct_h.values, color=cor_h, marker="s", ls="--", zorder=4, label="internações")
+    a3.set_ylim(0, 20)  # fixo: a variação não é exagerada por máximo automático
+    a3.yaxis.set_major_locator(MultipleLocator(5))
+    a3.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: f"{v:.0f} %"))
+    a3.set_ylabel("Parcela\nrespiratória")
+    a3.legend(loc="lower left", ncol=2, frameon=False, fontsize=E.TAM_TEXTO - 1, handlelength=2.2)
+    for ax, letra in ((a1, "a"), (a2, "b"), (a3, "c")):
+        ax.text(-0.13, 1.0, f"({letra})", transform=ax.transAxes, ha="left", va="bottom", fontsize=E.TAM_TEXTO,
+                fontweight="bold", color=C["tinta"])
+    parcelas["painel c"] = {"obitos": {int(a): round(float(v), 1) for a, v in pct_o.items()},
+                            "internacoes": {int(a): round(float(v), 1) for a, v in pct_h.items()}}
+    a3.set_xlim(2009.4, int(h.index.max()) + 0.6)  # eixo 2010–2025, o mesmo nos três painéis
+    a3.set_xticks(range(2010, 2026, 2))
+    E.rodape(fig, f"Fonte: DATASUS — SIM (óbitos) e SIH/SUS (internações), por município de residência; SIM até {ult_sim}, "
+                  f"último ano consolidado; SIH até {int(h.index.max())}.")
+    logger.info("7.2: barras por painel %s; parcelas %s", n_barras, parcelas)
     return fig, {"produto": [arq_o, arq_h],
                  "fonte": "Ministério da Saúde, DATASUS: Sistema de Informações sobre Mortalidade (SIM) e Sistema de Informações Hospitalares (SIH/SUS)",
                  "ativos": "SA03 (livre); SA05 (livre)"}
@@ -870,16 +1066,18 @@ def fig_8_1(saida):
 
 
 def fig_8_2(saida):
+    # Rodada A55: DEC e FEC são acumulações anuais; o ano em curso (meses < 12) fica fora da FIGURA (o produto
+    # continua com ele). A figura termina no último ano completo.
     arq = P / "energia-continuidade_aneel_2000-2026_anual.csv"
     e = pd.read_csv(arq)
     e["parcial"] = e["parcial"].astype(str).str.lower() == "true"
+    fora = e[e.parcial]
+    e = e[~e.parcial]
+    ult = int(e.ano.max())
     fig, (a1, a2) = E.nova_figura(10, 2, 1, sharex=True)
     for ax, col, rot in [(a1, "dec_horas", "DEC: horas sem energia\npor consumidor no ano"),
                          (a2, "fec_interrupcoes", "FEC: interrupções\npor consumidor no ano")]:
-        ok, pa = e[~e.parcial], e[e.parcial]
-        ax.bar(ok.ano, ok[col], width=0.7, color=C["primaria"], zorder=2)
-        if len(pa):
-            ax.bar(pa.ano, pa[col], width=0.7, facecolor="white", edgecolor=C["primaria"], hatch="////", lw=0.6, zorder=2)
+        ax.bar(e.ano, e[col], width=0.7, color=C["primaria"], zorder=2)
         ax.set_ylabel(rot)
         ax.set_ylim(0, e[col].max() * 1.22)
         for x0 in (2010.5, 2018.5):
@@ -887,13 +1085,12 @@ def fig_8_2(saida):
     for x0, txt in ((2010.5, "conjuntos\nreorganizados"), (2018.5, "conjuntos\nreorganizados")):
         a1.annotate(txt, (x0, a1.get_ylim()[1]), xytext=(3, -2), textcoords="offset points", va="top",
                     fontsize=E.TAM_TEXTO - 2, color=C["tinta2"])
-    pa = e[e.parcial]
-    if len(pa):
-        a2.annotate(f"{int(pa.ano.iloc[0])}: {int(pa.meses.iloc[0])} meses", (pa.ano.iloc[0], pa.fec_interrupcoes.iloc[0]),
-                    xytext=(0, 3), textcoords="offset points", ha="center", fontsize=E.TAM_TEXTO - 2, color=C["tinta2"])
-    a2.set_xticks(range(2000, 2027, 2))
+    a2.set_xticks(range(int(e.ano.min()), ult + 1, 2))
     a2.tick_params(axis="x", labelsize=E.TAM_TEXTO - 1.5)
-    E.rodape(fig, "Fonte: ANEEL, Indicadores Coletivos de Continuidade; média dos conjuntos do município ponderada por unidades consumidoras.")
+    em_curso = f" {int(fora.ano.iloc[0])} em curso, fora da figura." if len(fora) else ""
+    E.rodape(fig, f"Fonte: ANEEL, indicadores de continuidade dos conjuntos de Uruguaiana, média ponderada por unidades "
+                  f"consumidoras.{em_curso}")
+    logger.info("8.2: %d anos (%d–%d); fora: %s", len(e), int(e.ano.min()), ult, fora.ano.tolist())
     return fig, {"produto": [arq], "fonte": "ANEEL, Dados Abertos — Indicadores Coletivos de Continuidade (DEC e FEC)",
                  "ativos": "IF01 (livre)"}
 
@@ -1148,18 +1345,26 @@ def extremos() -> pd.DataFrame:
 
 def fig_10_3(saida):
     e = extremos()
-    fig, ax = E.nova_figura(9)
-    ax.bar(e.ano, e.cdd_pixel_urbano, width=0.75, color=C["primaria"], zorder=2)
-    top = e.nlargest(3, "cdd_pixel_urbano")
+    fig, ax = E.nova_figura(9, rodape_cm=0.95)
+    dentro, fora = e[e.ano <= FIM_CHUVA], e[e.ano > FIM_CHUVA]  # lote 122: chuva até o ano terminal da chuva
+    ax.bar(dentro.ano, dentro.cdd_pixel_urbano, width=0.75, color=C["primaria"], zorder=2)
+    ax.bar(fora.ano, fora.cdd_pixel_urbano, width=0.75, facecolor="white", edgecolor=C["primaria"], lw=0.7, zorder=2)
+    for _, t in fora.iterrows():
+        ax.annotate(f"{int(t.ano)}: sem estação", (t.ano, t.cdd_pixel_urbano), xytext=(0, 3), textcoords="offset points",
+                    ha="center", va="bottom", rotation=90, fontsize=E.TAM_TEXTO - 2, color=C["tinta2"])
+    top = dentro.nlargest(3, "cdd_pixel_urbano")
     for _, t in top.iterrows():
         ax.annotate(f"{int(t.ano)}: {int(t.cdd_pixel_urbano)} dias", (t.ano, t.cdd_pixel_urbano), xytext=(0, 3),
                     textcoords="offset points", ha="center", fontsize=E.TAM_TEXTO - 1.5, color=C["tinta"])
     ax.set_ylabel("Maior sequência de dias\nsecos no ano (dias)")
     ax.set_ylim(0, e.cdd_pixel_urbano.max() * 1.15)
     eixo_anos(ax)
-    E.rodape(fig, f"Fonte: {FONTE_DWGD}. Dia seco: chuva < 1 mm; sequência cortada na virada do ano.")
+    E.rodape(fig, f"Fonte: {FONTE_DWGD}, 1961–{FIM_CHUVA}. Dia seco: chuva < 1 mm; sequência cortada na virada do ano.\n{NOTA_CHUVA}.")
     return fig, {"produto": [P / "clima_br-dwgd-extremos_1961-2025_anual.csv"],
-                 "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4 (índice CDD)", "ativos": "CA19 (livre)"}
+                 "fonte": "Xavier et al. (2022), BR-DWGD v3.2.4 (índice CDD)", "ativos": "CA19 (livre)",
+                 "registro": {"figura": "10.3", "rodada": "lote 91; janela por variável no lote 122", "janela_por_variavel": NOTA_CHUVA,
+                              "tres_maiores": {int(t.ano): int(t.cdd_pixel_urbano) for _, t in top.iterrows()},
+                              "fora_do_teste": {int(t.ano): int(t.cdd_pixel_urbano) for _, t in fora.iterrows()}}}
 
 
 # ---------------------------------------------------------------- capítulo 11
@@ -1308,23 +1513,31 @@ FIGURAS = [
     ("fig_3-3_cota-tempo-de-retorno", "3", "3.3", fig_3_3),
     ("fig_3-4_esquema-zero-da-regua", "3", "3.4", M.fig_3_4),
     ("fig_4-1_uso-solo-2024", "4", "4.1", M.fig_4_1),
-    ("fig_4-2_uso-solo-area-por-classe", "4", "4.2", fig_4_2),
-    ("fig_4-3_area-urbanizada", "4", "4.3", fig_4_3),
+    ("fig_4-2_uso-solo-area-por-classe", "4", "4.2", L83.fig_4_2),
+    ("fig_4-3_area-urbanizada", "4", "4.3", L83.fig_4_3),  # lote 84: série anual da 4.2
     ("fig_4-4_areas-de-risco-inundacao", "4", "4.4", M.fig_4_4),
     # 5.2, 5.4 e 9.3 (era 9.4; rodada A37): antes cópias sem reprocessamento em pendentes_conferencia/
+    ("fig_5-1_populacao-total-urbana-rural", "5", "5.1", L83.fig_5_1),  # lote 86: antes cópia raster da edição A4
     ("fig_5-2_piramides-etarias", "5", "5.2", fig_5_2),
+    ("fig_5-3_densidade-populacional_municipio", "5", "5.3", functools.partial(M.fig_5_3, rec="municipio")),
+    ("fig_5-3_densidade-populacional_urbano", "5", "5.3", functools.partial(M.fig_5_3, rec="urbano")),
     ("fig_5-4_variacao-intraurbana", "5", "5.4", M.fig_5_4),
-    ("fig_6-1_pib-por-setor", "6", "6.1", fig_6_1),
-    ("fig_6-2_arroz-area-producao", "6", "6.2", fig_6_2),
+    # lote 89: renumeradas pela ordem de aparição no capítulo (o arroz abre o capítulo); as funções mantêm o nome antigo
+    ("fig_6-1_arroz-area-producao", "6", "6.1", fig_6_2),
+    ("fig_6-2_pib-por-setor", "6", "6.2", fig_6_1),
     ("fig_6-3_emprego-por-setor", "6", "6.3", fig_6_3),
     ("fig_6-4_cadastro-unico-familias", "6", "6.4", fig_6_4),
+    ("fig_7-1_unidades-saude_municipio", "7", "7.1", functools.partial(M.fig_7_1, rec="municipio"),
+     MODO_GERADA + "; painel (a) da figura 7.1 (uma figura em dois arquivos)"),
+    ("fig_7-1_unidades-saude_urbano", "7", "7.1", functools.partial(M.fig_7_1, rec="urbano"),
+     MODO_GERADA + "; painel (b) da figura 7.1 (uma figura em dois arquivos)"),
     ("fig_7-2_obitos-internacoes", "7", "7.2", fig_7_2),
     ("fig_7-3_arboviroses", "7", "7.3", fig_7_3),
     ("fig_7-4_vigilancia-agua-amostras", "7", "7.4", fig_7_4),
-    ("fig_8-1_cobertura-movel-setores", "8", "8.1", fig_8_1),
+    ("fig_8-1_cobertura-movel-setores", "8", "8.1", L83.fig_8_1),
     ("fig_8-2_interrupcoes-energia", "8", "8.2", fig_8_2),
-    ("fig_8-3_saneamento-snis-sinisa", "8", "8.3", fig_8_3),
-    ("fig_8-4_malha-viaria-equipamentos", "8", "8.4", M.fig_8_4),
+    ("fig_8-3_saneamento-snis-sinisa", "8", "8.3", L83.fig_8_3),
+    ("fig_8-4_malha-viaria-equipamentos", "8", "8.4", L83.fig_8_4),
     ("fig_9-1_manchas-sgb-quatro-cotas", "9", "9.1", M.fig_9_1),
     # item renumerado em 2026-11-28 pela ordem de aparição no capítulo 9: 9.3 -> 9.2, 9.4 -> 9.3, 9.2 -> 9.4 (função, arquivo e item)
     ("fig_9-2_comparacao-delimitacoes", "9", "9.2", M.fig_9_2),
@@ -1332,32 +1545,123 @@ FIGURAS = [
     ("fig_9-3a_exposicao-por-bairro-setor-declarado", "9", "9.3", functools.partial(fig_9_3, regra="a")),
     ("fig_9-3b_exposicao-por-bairro-malha", "9", "9.3", functools.partial(fig_9_3, regra="b")),
     ("fig_9-4_agua-satelite-x-nivel", "9", "9.4", fig_9_4),
-    ("fig_10-1_spi12", "10", "10.1", fig_10_1),
-    ("fig_10-2_spi-decretos-estiagem", "10", "10.2", fig_10_2),
+    # lote 83: a 10.1 une o SPI-12 e os atos (antes 10.1 e 10.2); o número 10.2 passa ao arroz
+    ("fig_10-1_spi12-atos-estiagem", "10", "10.1", L83.fig_10_1),
+    ("fig_10-2_arroz-area-rendimento", "10", "10.2", L83.fig_10_2),
     ("fig_10-3_dias-secos-consecutivos", "10", "10.3", fig_10_3),
-    ("fig_11-1_dias-maxima-35", "11", "11.1", fig_11_1),
+    # lote 83: a 11.1 une os dias ≥ 32 e ≥ 35 °C com a reta de Sen (antes 11.1 e 12.1)
+    ("fig_11-1_dias-maxima-32-35", "11", "11.1", L83.fig_11_1),
     # 11.2 (rodada A31): a figura da encomenda é o painel padrão × dia extremo; as cenas individuais da rodada A29 ficam
     # como material de apoio, fora da encomenda (o 5º campo é o modo gravado no CSV de controle)
-    ("fig_11-2_calor-superficie-urbano", "11", "11.2", M.fig_11_2_painel),
+    # lote 83: a 11.2 da legenda atual é uma figura agrupada de quatro painéis (cenas de 2016, 2022 e 2026 e mediana);
+    # o painel padrão × dia extremo da A31 e as cenas soltas da A29 ficam como apoio
+    ("fig_11-2_calor-superficie-quatro-paineis", "11", "11.2", L83.fig_11_2),
+    ("fig_11-2_calor-superficie-urbano", "11", "11.2", M.fig_11_2_painel, MODO_APOIO),
     ("fig_11-2a_calor-superficie_2016-01-23", "11", "11.2", functools.partial(M.fig_11_2, alvo="2016-01-23"), MODO_APOIO),
     ("fig_11-2b_calor-superficie_2022-01-07", "11", "11.2", functools.partial(M.fig_11_2, alvo="2022-01-07"), MODO_APOIO),
     ("fig_11-2c_calor-superficie_2026-01-02", "11", "11.2", functools.partial(M.fig_11_2, alvo="2026-01-02"), MODO_APOIO),
     ("fig_11-2d_calor-superficie_mediana-verao-2013-2026", "11", "11.2", functools.partial(M.fig_11_2, alvo="mediana"), MODO_APOIO),
-    ("fig_11-3_focos-queimada", "11", "11.3", fig_11_3),
-    ("fig_12-1_tendencia-dias-quentes", "12", "12.1", fig_12_1),
-    ("fig_12-2_tendencia-maxima-rio", "12", "12.2", fig_12_2),
-    ("fig_12-3_adaptabrasil-setores", "12", "12.3", fig_12_3),
+    ("fig_11-3_focos-queimada", "11", "11.3", L83.fig_11_3),
+    # lote 84: o capítulo 12 tem duas figuras; a máxima da régua com reta saiu (duplicava a 3.2) e o AdaptaBrasil
+    # passou de 12.3 para 12.2 (L83.fig_12_2 continua no módulo, fora do registro)
+    ("fig_12-1_tendencias-intervalos", "12", "12.1", L83.fig_12_1),
+    ("fig_12-2_adaptabrasil-setores", "12", "12.2", L83.fig_12_3),
 ]
 
 
-CAMPOS_CSV = ["arquivo", "capitulo", "item", "produto_origem", "data_geracao", "fonte_a_citar", "ativos_registro", "modo"]
+CAMPOS_CSV = ["arquivo", "capitulo", "item", "titulo_curto", "script", "altura_cm", "produto_origem", "data_geracao",
+              "fonte_a_citar", "ativos_registro", "modo"]
+
+# Título curto de cada item do livro (lote 84: o CSV de controle serve de inventário das figuras do livro)
+TITULOS = {
+    "1.1": "localização do município", "1.2": "relevo: hipsometria", "1.3": "pedologia", "1.4": "hidrografia e poços",
+    "2.1": "climatologia mensal da chuva", "2.2": "chuva anual e normais", "2.3": "temperatura mensal e anual",
+    "2.4": "estado da rede de estações", "3.1": "régua: faixas e cheias históricas", "3.2": "máximas anuais da régua",
+    "3.3": "cota por tempo de retorno", "3.4": "esquema do zero da régua", "4.1": "uso do solo em 2024",
+    "4.2": "área anual por classe, duas coleções", "4.3": "área urbanizada, série anual", "4.4": "áreas de risco de inundação",
+    "5.1": "população total, urbana e rural", "5.2": "pirâmides etárias", "5.3": "densidade populacional por setor",
+    "5.4": "variação intraurbana 2010–2022", "6.1": "arroz: área, produção e rendimento", "6.2": "PIB por setor",
+    "6.3": "emprego por setor", "6.4": "Cadastro Único e renda", "7.1": "unidades ESF/UBS", "7.2": "óbitos e internações",
+    "7.3": "arboviroses", "7.4": "vigilância da água", "8.1": "cobertura móvel por setor", "8.2": "interrupções de energia",
+    "8.3": "saneamento: SNIS e SINISA", "8.4": "malha viária e equipamentos sobre as manchas",
+    "9.1": "manchas do SGB nas quatro cotas", "9.2": "comparação das delimitações", "9.3": "exposição por bairro",
+    "9.4": "água por satélite × nível da régua", "10.1": "SPI-12 e atos de estiagem", "10.2": "arroz: área plantada, colhida e rendimento",
+    "10.3": "maior sequência de dias secos", "11.1": "dias com máxima ≥ 32 e ≥ 35 °C", "11.2": "calor de superfície, quatro painéis",
+    "11.3": "focos de calor por ano", "12.1": "tendências do livro em intervalos", "12.2": "AdaptaBrasil: risco atual e projetado",
+}
+
+
+def _script_de(fn) -> str:
+    mod = getattr(fn, "func", fn).__module__
+    if mod == "__main__":  # funções deste arquivo, quando ele roda como script
+        mod = "figuras_livro"
+    return f"scripts/figuras_livro/{mod}.py"
+
+
+def completar_linha(l: dict, saida: Path, registro: dict) -> dict:
+    """Preenche título, script e altura das linhas que ainda não têm (altura lida do PNG a 300 dpi)."""
+    nome = l["arquivo"].split(".png")[0]
+    l.setdefault("titulo_curto", "")
+    if "apoio" in l.get("modo", ""):
+        l["titulo_curto"] = f"material de apoio da {l.get('item', '')}, fora do livro"
+    elif not l.get("titulo_curto"):
+        l["titulo_curto"] = TITULOS.get(l.get("item", ""), "")
+    if not l.get("script"):
+        l["script"] = _script_de(registro[nome]) if nome in registro else "cópia (fora dos roteiros)"
+    if not l.get("altura_cm"):
+        png = saida / f"{nome}.png"
+        if png.exists():
+            from PIL import Image
+            with Image.open(png) as im:
+                l["altura_cm"] = f"{im.size[1] / E.DPI * 2.54:.1f}".replace(".", ",")
+    return l
+
+
+def registro_padrao(nome: str, item: str, fn, linha: dict, origem: str) -> dict:
+    """Registro mínimo de uma figura (lote 86), para as funções que não devolvem o campo `registro` (anteriores à A45).
+
+    `linha` tem os campos do CSV de controle (produto_origem, fonte_a_citar, ativos_registro, altura_cm, data_geracao, modo).
+    Só caminhos relativos à raiz do repositório; nada de caminho local.
+    """
+    return {"figura": item, "arquivo": f"{nome}.png; {nome}.pdf", "titulo_curto": TITULOS.get(item, ""),
+            "script": _script_de(fn), "funcao": getattr(getattr(fn, "func", fn), "__name__", ""),
+            "altura_cm": linha.get("altura_cm", ""), "produto_origem": linha.get("produto_origem", ""),
+            "fonte_a_citar": linha.get("fonte_a_citar", ""), "ativos_registro": linha.get("ativos_registro", ""),
+            "data_geracao": linha.get("data_geracao", ""), "modo": linha.get("modo", ""), "origem_do_registro": origem}
+
+
+def gravar_registros_faltantes(saida: Path, so: list[str] | None) -> list[str]:
+    """--registros (lote 86): grava o .json irmão que falta a partir da linha do CSV de controle, SEM chamar a função
+    da figura (nada é regerado). Não toca .json existente nem material de apoio."""
+    arq_csv = saida / "figuras_geradas.csv"
+    with open(arq_csv, encoding="utf-8-sig", newline="") as f:
+        ctrl = {l["arquivo"].split(".png")[0]: l for l in csv.DictReader(f, delimiter=";")}
+    feitos = []
+    for nome, _cap, item, fn, *modo in FIGURAS:
+        if so and not any(nome.startswith(s) for s in so):
+            continue
+        destino = saida / f"{nome}.json"
+        if destino.exists() or (modo and "apoio" in modo[0]) or nome not in ctrl:
+            continue
+        reg = registro_padrao(nome, item, fn, ctrl[nome],
+                              "linha do CSV de controle (lote 86), gravado sem reexecutar a figura; a função não devolve `registro`")
+        destino.write_text(json.dumps(reg, ensure_ascii=False, indent=2), encoding="utf-8")
+        feitos.append(nome)
+        logger.info("registro %s", nome)
+    return feitos
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--saida", required=True, type=Path, help="pasta das figuras (fora do repositório)")
     ap.add_argument("--so", nargs="*", help="prefixos de nome a gerar (ex.: fig_2-1)")
+    ap.add_argument("--registros", action="store_true",
+                    help="só grava o .json irmão que falta, a partir do CSV de controle, sem regerar figura (lote 86)")
     a = ap.parse_args()
+    if a.registros:
+        feitos = gravar_registros_faltantes(a.saida, a.so)
+        print(json.dumps({"registros_gravados": feitos}, ensure_ascii=False, indent=2))
+        return
     hoje = date.today().isoformat()
     linhas, pendentes = [], []
     for nome, cap, item, fn, *modo in FIGURAS:
@@ -1365,11 +1669,19 @@ def main() -> None:
             continue
         try:
             fig, meta = fn(a.saida)
+            alt = fig.get_size_inches()[1] * 2.54
             E.salvar(fig, a.saida, nome)
-            linhas.append({"arquivo": f"{nome}.png; {nome}.pdf", "capitulo": cap, "item": item,
-                           "produto_origem": "; ".join(rel(p) for p in meta["produto"]),
-                           "data_geracao": hoje, "fonte_a_citar": meta["fonte"], "ativos_registro": meta["ativos"],
-                           "modo": modo[0] if modo else MODO_GERADA})
+            linha = {"arquivo": f"{nome}.png; {nome}.pdf", "capitulo": cap, "item": item,
+                     "titulo_curto": "", "script": _script_de(fn),
+                     "altura_cm": f"{alt:.1f}".replace(".", ","),
+                     "produto_origem": "; ".join(rel(p) for p in meta["produto"]),
+                     "data_geracao": hoje, "fonte_a_citar": meta["fonte"], "ativos_registro": meta["ativos"],
+                     "modo": modo[0] if modo else MODO_GERADA}
+            # rodada A45: .json irmão com o registro da figura. Lote 86: a função que não devolve `registro`
+            # (anteriores à A45) recebe o registro padrão, montado do próprio retorno; toda figura gerada tem .json
+            reg = meta.get("registro") or registro_padrao(nome, item, fn, linha, "registro padrão do roteiro (lote 86)")
+            (a.saida / f"{nome}.json").write_text(json.dumps(reg, ensure_ascii=False, indent=2), encoding="utf-8")
+            linhas.append(linha)
             logger.info("ok %s", nome)
         except Pendente as p:
             pendentes.append({"item": item, "nome": nome, "motivo": str(p)})
@@ -1395,6 +1707,8 @@ def main() -> None:
     for l in substituidas:
         logger.info("cópia substituída no CSV: %s (o arquivo antigo, se ainda existir, deve ser apagado à mão)", l["arquivo"])
     todas = sorted([l for l in antigas if l["arquivo"] not in feitos and l not in substituidas] + linhas, key=chave)
+    reg = {n: f for n, _c, _i, f, *_m in FIGURAS}
+    todas = [completar_linha(l, a.saida, reg) for l in todas]
     if todas:
         with open(arq_csv, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.DictWriter(f, fieldnames=CAMPOS_CSV, delimiter=";", extrasaction="ignore", restval="")

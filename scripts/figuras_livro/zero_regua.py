@@ -13,7 +13,8 @@ conversão devolve, junto com o valor, o zero usado e a procedência dele:
 
 A leitura do pico de 1983 também tem duas versões na própria base da ANA:
 1.356 cm é a média diária de 19/07/1983 (valor da tabela do SGB e o usado
-pelos estudos) e 1.358 cm é a leitura das 17h do mesmo dia. O padrão é 1.356.
+pelos estudos) e 1.358 cm é a leitura das 17h do mesmo dia. Não há padrão
+(rodada A46): quem pede a leitura de 1983 declara qual quer.
 
 Parametrizado por código de estação: outro município entra acrescentando a
 sua estação em ZEROS_REGUA.
@@ -46,7 +47,6 @@ LEITURAS_1983 = {
         "leitura_17h": {"cota_cm": 1358, "descricao": "leitura das 17h de 19/07/1983"},
     },
 }
-LEITURA_1983_PADRAO = "media_diaria"
 
 
 def _zero(zero: str, estacao: str) -> dict:
@@ -56,9 +56,14 @@ def _zero(zero: str, estacao: str) -> dict:
         raise KeyError(f"zero '{zero}' não definido para a estação {estacao}") from e
 
 
-def leitura_1983(qual: str = LEITURA_1983_PADRAO, estacao: str = ESTACAO_PADRAO) -> dict:
-    """Leitura de régua do pico de 1983 ('media_diaria' = 1.356 cm ou 'leitura_17h' = 1.358 cm)."""
-    return {"qual": qual, **LEITURAS_1983[estacao][qual]}
+def leitura_1983(qual: str, estacao: str = ESTACAO_PADRAO) -> dict:
+    """Leitura de régua do pico de 1983: 'media_diaria' (1.356 cm) ou 'leitura_17h' (1.358 cm).
+    Sem padrão (rodada A46): chamar sem `qual` levanta TypeError; leitura desconhecida, KeyError."""
+    try:
+        return {"qual": qual, **LEITURAS_1983[estacao][qual]}
+    except KeyError as e:
+        raise KeyError(f"leitura de 1983 '{qual}' não definida para a estação {estacao}; "
+                       f"use uma de {sorted(LEITURAS_1983.get(estacao, {}))}") from e
 
 
 def altitude_da_regua(cota_cm: float, zero: str, estacao: str = ESTACAO_PADRAO) -> dict:

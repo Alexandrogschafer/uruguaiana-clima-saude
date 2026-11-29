@@ -37,6 +37,7 @@ import pyogrio
 
 RAIZ = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 from recorte_municipio import carregar_area_estudo  # noqa: E402  referência única do recorte
 
 CRS = "EPSG:31981"  # SIRGAS 2000 / UTM 21S, padrão do projeto: área e sobreposição medidas em metros
@@ -274,7 +275,7 @@ def main() -> None:
         "camadas": reg,
         "fora_do_git": "derivado de data/processed/ (ignorado); não publicar",
     }
-    (dest / nome_gpkg).with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    conferencia.registrar_meta(dest / nome_gpkg, meta, destino_json=(dest / nome_gpkg).with_suffix(".json"), indent=1)
     print("ok;", len(reg), "camadas; bairros da IN10 sem polígono:", sem_poligono)
 
 

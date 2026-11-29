@@ -19,15 +19,20 @@ def test_pico_1983(zero, qual, esperado):
     assert {"zero", "zero_m", "procedencia_zero"} <= r.keys()
 
 
-def test_padrao_e_media_diaria():
-    assert Z.leitura_1983()["cota_cm"] == 1356
+def test_leitura_1983_sem_padrao():
+    # rodada A46: não há leitura padrão; quem converte declara qual leitura usa
+    assert not hasattr(Z, "LEITURA_1983_PADRAO")
+    with pytest.raises(TypeError):
+        Z.leitura_1983()
+    with pytest.raises(KeyError):
+        Z.leitura_1983("maxima")
 
 
 @pytest.mark.parametrize("zero, cm, rel", [("sgb", 1437, 81), ("estudos", 1354, -2)])
 def test_cota_53_do_plano_diretor(zero, cm, rel):
     r = Z.regua_da_altitude(53.0, zero)
     assert round(r["cota_cm"]) == cm
-    assert round(r["cota_cm"] - Z.leitura_1983()["cota_cm"]) == rel
+    assert round(r["cota_cm"] - Z.leitura_1983("media_diaria")["cota_cm"]) == rel  # distâncias da média diária
     assert r["procedencia_zero"]
 
 
