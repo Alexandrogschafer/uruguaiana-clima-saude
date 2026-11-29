@@ -3,7 +3,10 @@
   "data_processamento": "2026-10-02T22:16:39+00:00",
   "codigo_ibge": "4322400",
   "crs": "EPSG:31981",
-  "status": "pendente de conferência",
+  "status": "conferido",
+  "data_conferencia": "2026-11-27",
+  "meio": "derivado do produto SA11 conferido pelo responsável em 27/11/2026",
+  "nota_conferencia": "Tabela é agregado, por tipo de via e cota, dos mesmos 116 trechos interrompidos do produto SA11 (trechos-interrompidos-cotas_osm-sgb_atual_linhas). Refeita a partir do .gpkg conferido e conferida no lote 100: as 15 linhas saíram idênticas à versão anterior; nenhum valor alterado.",
   "ligado_ao_portal": false,
   "script": "scripts/processamento/acessibilidade_inundacao.py",
   "fontes": [

@@ -1,7 +1,7 @@
 {
  "esquema": "climapampa-manifesto/1",
  "codigo_ibge": "4322400",
- "gerado_em": "2026-11-06T11:09:38Z",
+ "gerado_em": "2026-11-24T21:12:33Z",
  "produtos": [
   {
    "id": "agropecuaria_ibge_serie_anual",
@@ -174,12 +174,12 @@
    "selo": "conferido",
    "autorizacao": "livre",
    "dados_ate": "2022",
-   "gerado_em": "2026-11-03T23:52:20Z",
+   "gerado_em": "2026-11-24T21:07:52Z",
    "telas": [
     "economia"
    ],
-   "bytes": 7975,
-   "sha256": "8bcc6e9197855b739a23ec175883efe4db43b706d9783bbdd3d049ad0f98b98b",
+   "bytes": 8080,
+   "sha256": "ce2d3a74511189fc6bfd3f645452f2458dc6a0446282069898333ef428a0cabd",
    "csv": "csv/censo_ibge_2022_situacao-setor.csv"
   },
   {
@@ -519,12 +519,12 @@
    "selo": "conferido",
    "autorizacao": "livre",
    "dados_ate": "2023",
-   "gerado_em": "2026-11-03T23:37:32Z",
+   "gerado_em": "2026-11-24T21:12:33Z",
    "telas": [
     "economia"
    ],
-   "bytes": 7216,
-   "sha256": "3f1d3651d3b4055d68a024c1cb410d55c11e16701c236e730dff092bee08358f",
+   "bytes": 7202,
+   "sha256": "adb79b10fd5658d04f7484a300b2ac078aa247834461f736ec1da603edec1871",
    "csv": "csv/pib_ibge_serie_anual.csv"
   },
   {

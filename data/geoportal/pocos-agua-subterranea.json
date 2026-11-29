@@ -1,15 +1,13 @@
 {
-  "descricao": "Poços cadastrados no SIAGAS (SGB/CPRM) em Uruguaiana. Campos com alta taxa de dado faltante na fonte (vazão específica, nível dinâmico/estático, uso da água) são exibidos no popup como 'sem dado' — o poço não é ocultado por falta de algum atributo.",
+  "descricao": "Poços cadastrados no SIAGAS (SGB/CPRM) em Uruguaiana. Campos com alta taxa de dado faltante na fonte (vazão específica, nível dinâmico/estático, uso da água) são exibidos no popup como 'sem dado' — o poço não é ocultado por falta de algum atributo. Nome e local do poço não são publicados (ver motivo_retirada).",
   "fonte": {
     "caminho_origem": "data/raw/vetor/pocos-agua-subterranea_siagas-cprm_atual_vetorial.gpkg"
   },
   "crs_saida": "EPSG:4326",
-  "transformacao_aplicada": "reprojeção EPSG:31981 -> EPSG:4326, sem alteração de geometria/atributos",
+  "transformacao_aplicada": "reprojeção EPSG:31981 -> EPSG:4326, sem alteração de geometria; retirados os campos nome_poco, local_poco; demais atributos sem alteração",
   "n_features": 340,
   "colunas": [
     "codigo_poco",
-    "nome_poco",
-    "local_poco",
     "codigo_ibge_municipio",
     "municipio",
     "uf",
@@ -26,5 +24,11 @@
     "data_perfuracao",
     "data_cadastro"
   ],
-  "data_processamento": "2026-08-09T16:51:24.637158+00:00"
+  "data_processamento": "2026-11-24T19:42:37.814458+00:00",
+  "campos_retirados": [
+    "nome_poco",
+    "local_poco"
+  ],
+  "motivo_retirada": "nome_poco e local_poco retirados da camada publicada (rodada A58): são texto livre do SIAGAS e cerca de 40 % dos locais começam por nome de propriedade rural, alguns com forma de nome de pessoa ou de endereço; com a coordenada exata ao lado, identificam o proprietário. A fonte é cadastro federal público e o SGB já publica esses registros: a retirada não corrige vazamento, evita republicar a combinação sob o nome do projeto, num portal que não precisa desses campos. Os dois campos continuam no bruto interno, fora do git; codigo_poco permite consultar o registro completo no SIAGAS.",
+  "rodada_retirada": "A58"
 }

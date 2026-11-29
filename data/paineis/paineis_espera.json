@@ -316,6 +316,26 @@
    "id": "RD07",
    "nome": "acervo de documentos",
    "motivo": "bloqueada"
+  },
+  {
+   "id": "IN32",
+   "nome": "água vista na área urbana pelo óptico (Sentinel-2)",
+   "motivo": "depende de conferência no QGIS"
+  },
+  {
+   "id": "IN33",
+   "nome": "água nas cenas novas das cheias (2016–2026)",
+   "motivo": "depende de conferência no QGIS"
+  },
+  {
+   "id": "TB35",
+   "nome": "bairros do mapa da cidade da Prefeitura (jan. 2017), extraídos de PDF sem autorização da fonte; só uso interno, fora do portal, dos painéis e do livro até a Prefeitura autorizar",
+   "motivo": "bloqueada"
+  },
+  {
+   "id": "IN34",
+   "nome": "bairros IBGE × Prefeitura: correspondência e exposição por bairro pela malha da Prefeitura (rodada A27, uso interno; deriva do TB35)",
+   "motivo": "bloqueada"
   }
  ]
 }

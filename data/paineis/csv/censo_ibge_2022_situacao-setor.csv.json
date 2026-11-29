@@ -2,7 +2,7 @@
   "produto": "censo_ibge_2022_situacao-setor.csv",
   "formato": "CSV (UTF-8, separador vírgula, ponto decimal, célula vazia = sem valor ou suprimido)",
   "fonte": "data/paineis/censo_ibge_2022_situacao-setor.json",
-  "sha256_fonte": "8bcc6e9197855b739a23ec175883efe4db43b706d9783bbdd3d049ad0f98b98b",
+  "sha256_fonte": "ce2d3a74511189fc6bfd3f645452f2458dc6a0446282069898333ef428a0cabd",
   "transformacao_aplicada": "registros de \"dados\" do produto JSON publicado, uma linha por registro, colunas na ordem declarada; lógico como sim/não",
   "colunas": [
     "situacao",
@@ -14,5 +14,5 @@
   "codigo_ibge": "4322400",
   "selo": "conferido",
   "autorizacao": "livre",
-  "data_processamento": "2026-11-03T23:52:20Z"
+  "data_processamento": "2026-11-24T21:07:52Z"
 }

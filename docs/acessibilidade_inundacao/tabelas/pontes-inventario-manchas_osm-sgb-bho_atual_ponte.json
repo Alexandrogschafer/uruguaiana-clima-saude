@@ -4,6 +4,7 @@
   "codigo_ibge": "4322400",
   "crs": "EPSG:31981",
   "status": "pendente de conferência",
+  "nota_dependencia": "Desde o lote 100 o livro deixou de citar este inventário: o capítulo 8 calcula as pontes da rede principal sobre o produto SA11 conferido (trechos-interrompidos-cotas_osm-sgb_atual_linhas). Status mantido como pendente de conferência.",
   "ligado_ao_portal": false,
   "script": "scripts/processamento/acessibilidade_inundacao.py",
   "fontes": [

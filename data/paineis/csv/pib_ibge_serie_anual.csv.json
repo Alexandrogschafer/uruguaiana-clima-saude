@@ -2,7 +2,7 @@
   "produto": "pib_ibge_serie_anual.csv",
   "formato": "CSV (UTF-8, separador vírgula, ponto decimal, célula vazia = sem valor ou suprimido)",
   "fonte": "data/paineis/pib_ibge_serie_anual.json",
-  "sha256_fonte": "3f1d3651d3b4055d68a024c1cb410d55c11e16701c236e730dff092bee08358f",
+  "sha256_fonte": "adb79b10fd5658d04f7484a300b2ac078aa247834461f736ec1da603edec1871",
   "transformacao_aplicada": "registros de \"dados\" do produto JSON publicado, uma linha por registro, colunas na ordem declarada; lógico como sim/não",
   "colunas": [
     "ano",
@@ -18,5 +18,5 @@
   "codigo_ibge": "4322400",
   "selo": "conferido",
   "autorizacao": "livre",
-  "data_processamento": "2026-11-03T23:37:32Z"
+  "data_processamento": "2026-11-24T21:12:33Z"
 }
