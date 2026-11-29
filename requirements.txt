@@ -19,3 +19,16 @@ playwright>=1.62
 py7zr>=0.21
 scipy>=1.11
 pikepdf>=8
+# --- importados por roteiros versionados e antes não declarados (lote 127); versão mínima = a instalada no .venv em 2026-11-29
+numpy>=2.5.1
+affine>=2.4.0  # scripts/vetorizacao/extrair_classes_de_figura.py
+branca>=0.8.2  # scripts/processamento/mapa_consolidado.py
+fonttools>=4.63.0  # scripts/figuras_livro/estilo.py (instância TTF da fonte das figuras)
+networkx>=3.6.1  # grafos viários (download/viario_osm.py, processamento/acessibilidade_inundacao.py etc.)
+openpyxl>=3.1.5  # leitura de .xlsx (processamento/dinamica_populacional_comum.py, saneamento_sinisa_municipio.py)
+pyogrio>=0.13.0  # leitura/escrita vetorial direta (geoportal, processamento, qgis_conferencia/juntar_camadas.py)
+pypdf>=6.15.0  # scripts/download/documentos_regua.py
+urllib3>=2.7.0  # scripts/download/escolas_inep.py
+pypdfium2>=4.0  # extrair_classes_de_figura.py, só quando falta o pdftoppm; NÃO instalado no .venv em 2026-11-29 (API 4.x+)
+pysus>=2.7.0; python_version < "3.12"  # scripts/utils/datasus_ftp.py (SIM/SINAN/SIH); sem wheel para 3.14: roda no .venv-pysus (Python 3.11), ver docstring do módulo
+# qgis e osgeo NÃO entram aqui: vêm do QGIS do Windows (python-qgis-ltr.bat), não do pip no WSL; usados por scripts/figuras_livro/qgis_conferencia/{conferir_projeto,montar_projeto,pacote_8_4_conferir,pacote_8_4_montar}.py
