@@ -329,12 +329,12 @@
   },
   {
    "id": "TB35",
-   "nome": "bairros do mapa da cidade da Prefeitura (jan. 2017), extraídos de PDF sem autorização da fonte; só uso interno, fora do portal, dos painéis e do livro até a Prefeitura autorizar",
+   "nome": "bairros do mapa da cidade da Prefeitura (jan. 2017), vetorizados do PDF; aguardam autorização da Prefeitura para uso público",
    "motivo": "bloqueada"
   },
   {
    "id": "IN34",
-   "nome": "bairros IBGE × Prefeitura: correspondência e exposição por bairro pela malha da Prefeitura (uso interno; deriva do TB35)",
+   "nome": "bairros IBGE × Prefeitura: correspondência e exposição por bairro pela malha da Prefeitura (derivado do TB35; aguarda autorização da Prefeitura)",
    "motivo": "bloqueada"
   }
  ]
