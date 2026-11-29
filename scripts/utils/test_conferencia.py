@@ -376,6 +376,46 @@ with tempfile.TemporaryDirectory() as d:
     ok("13 tamanho diferente é registrado como tal", dif["mesmo_tamanho"] is False and "tamanho diferente" in cf.descrever_diferenca_png(dif), dif)
     igual = d / "igual.png"; png(um)(igual)
     ok("13 comparar_figura idêntica: sem campo de diferença", cf.comparar_figura(igual, fig)["identico"] and "diferenca_png" not in cf.comparar_figura(igual, fig))
+# 14) lote 130: tolerância de antisserrilhado só no PNG de figura regerada (comparar_figura); PDF exato
+with tempfile.TemporaryDirectory() as d:
+    import numpy as np
+    from PIL import Image
+    d = Path(d); livro = np.full((60, 80, 4), 255, dtype=np.uint8); livro[20:40, 10:70, :3] = 180
+    def png(nome, arr):
+        p = d / nome; Image.fromarray(arr, "RGBA").save(p, format="PNG"); return p
+    def mudar(pontos, dv=1, base=livro):
+        a = base.copy()
+        for (y, x) in pontos: a[y, x, 1] = a[y, x, 1] - dv if a[y, x, 1] >= dv else a[y, x, 1] + dv
+        return a
+    ref = png("ref.png", livro)
+    # os dois estados conhecidos da 2.3: o do livro (idêntico) e o desvio de 2 pixels de 1 unidade
+    c0 = cf.comparar_figura(png("estado_livro.png", livro.copy()), ref)
+    ok("14 2.3 estado do livro: aprovado por sha256", c0["aprovado"] and c0["criterio"] == "sha256 idêntico" and "tolerado" not in c0, c0["criterio"])
+    c1 = cf.comparar_figura(png("estado_desvio.png", mudar([(39, 25), (40, 30)])), ref)
+    ok("14 2.3 desvio de 2 pixels: aprovado por tolerância", c1["aprovado"] and c1["criterio"].startswith("tolerância"), c1["criterio"])
+    ok("14 tolerância registrada: pixels, máximo e caixa", c1["tolerado"] == {"pixels_diferentes": 2, "diferenca_maxima_por_canal": [0, 1, 0, 0],
+                                                                                "caixa_envolvente": [25, 39, 30, 40]}, c1.get("tolerado"))
+    c2 = cf.comparar_figura(ref, png("estado_desvio_inverso.png", mudar([(39, 25), (40, 30)])))
+    ok("14 2.3 no sentido inverso (livro contra desvio): aprovado", c2["aprovado"] and "tolerado" in c2)
+    c3 = cf.comparar_figura(png("terceiro_estado.png", mudar([(20 + i, 10 + 3 * i) for i in range(17)])), ref)
+    ok("14 terceiro estado do lote 129 (17 pixels de 1): REPROVADO", not c3["aprovado"] and "17 pixels" in c3["criterio"], c3["criterio"])
+    c4 = cf.comparar_figura(png("cinco.png", mudar([(5, 5), (5, 6), (5, 7), (5, 8), (5, 9)])), ref)
+    ok("14 5 pixels de 1 unidade: reprovado (passa de N)", not c4["aprovado"] and "acima de 4" in c4["criterio"], c4["criterio"])
+    c5 = cf.comparar_figura(png("um_de_dois.png", mudar([(30, 30)], dv=2)), ref)
+    ok("14 1 pixel de 2 unidades: reprovado (passa da diferença)", not c5["aprovado"] and "diferença máxima 2" in c5["criterio"], c5["criterio"])
+    c6 = cf.comparar_figura(png("tamanho.png", np.full((61, 80, 4), 255, dtype=np.uint8)), ref)
+    ok("14 tamanho diferente: reprovado", not c6["aprovado"] and "tamanho" in c6["criterio"], c6["criterio"])
+    ok("14 reprovado também traz a diferença medida", "diferenca_png" in c3 and c3["diferenca_png"]["pixels_diferentes"] == 17)
+    pa, pb = d / "a.pdf", d / "b.pdf"; pa.write_bytes(b"%PDF-1.4\n1\n"); pb.write_bytes(b"%PDF-1.4\n2\n")
+    c7 = cf.comparar_figura(pa, pb)
+    ok("14 PDF diferente em 1 byte: reprovado (sem tolerância)", not c7["aprovado"] and "sem tolerância" in c7["criterio"], c7["criterio"])
+    ok("14 PDF idêntico: aprovado", cf.comparar_figura(pa, pa)["aprovado"])
+    # produto de dado continua exato: PNG de 2 pixels de 1 unidade via gravar_produto é 'diferente'
+    prod = d / "prod.png"
+    cf.gravar_produto(prod, lambda p: Image.fromarray(livro, "RGBA").save(p, format="PNG"), dict(meta))
+    mj = J(d / "prod.json"); mj.update(CONF); (d / "prod.json").write_text(json.dumps(mj), encoding="utf-8")
+    r = cf.gravar_produto(prod, lambda p: Image.fromarray(mudar([(39, 25), (40, 30)]), "RGBA").save(p, format="PNG"), dict(meta))
+    ok("14 produto de dado (gravar_produto): sem tolerância, 'diferente'", r == "diferente", r)
 falhas = [n for n, c, _ in R if not c]
 print(f"\n{len(R) - len(falhas)}/{len(R)} verificações ok" + (f"; falhas: {falhas}" if falhas else ""))
 sys.exit(1 if falhas else 0)

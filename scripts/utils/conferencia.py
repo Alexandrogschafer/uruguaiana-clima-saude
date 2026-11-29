@@ -107,9 +107,24 @@ Resumo dos três caminhos:
 - produto geográfico (vetor, raster, tabela com geometria): nenhum dos dois vale; só é
   congelado depois da conferência no mapa pelo responsável.
 
-Figura gerada por roteiro (lotes 116–118, 2026-11-28): a conferência por recálculo de uma figura
-do livro (``scripts/figuras_livro/``) exige sha256 IDÊNTICO no PNG e no PDF entre a figura
-regerada e a que está em ``10_figuras_livro/``. Desde o lote 116, ``estilo.salvar`` grava o PDF
+Figura gerada por roteiro (lotes 116–118, 2026-11-28; critério do PNG revisto no lote 130,
+2026-11-29): a conferência por recálculo de uma figura do livro (``scripts/figuras_livro/``)
+contra a que está em ``10_figuras_livro/`` é feita por ``comparar_figura``:
+
+- PDF: sha256 IDÊNTICO, sem tolerância. Manteve-se estável em 20 de 20 rodadas completas no
+  lote 128.
+- PNG: sha256 idêntico OU, com o MESMO tamanho em pixels, no máximo ``TOLERANCIA_PNG_PIXELS`` (4)
+  pixels diferentes, com diferença máxima de ``TOLERANCIA_PNG_DIFERENCA`` (1) unidade por canal.
+  É tolerância de antisserrilhado: o lote 128 mediu que o ``constrained_layout`` resolve a posição
+  dos eixos com variação de 1 ulp conforme o estado da memória do processo, e isso às vezes vira
+  2 pixels de 1 unidade numa borda (figura 2.3, nos lotes 118, 127 e 128). Tamanho diferente
+  nunca é tolerado. Sempre que tolera, ``comparar_figura`` registra o que tolerou (pixels, máximo
+  por canal e caixa envolvente). Antes do lote 130 a exigência era sha256 idêntico também no PNG,
+  e ela não se sustentava para a 2.3.
+- A tolerância vale só para figura regerada por roteiro. Produto de dado (``gravar_produto``,
+  ``registrar_meta``) segue exato; o PNG diferente só é descrito (lote 129).
+
+Desde o lote 116, ``estilo.salvar`` grava o PDF
 sem ``/CreationDate`` e com ``SOURCE_DATE_EPOCH`` fixo (315532800, 1980-01-01T00:00:00Z), também
 nas instâncias TTF da fonte embutida, e o PDF passou a reproduzir byte a byte. Ressalva datada:
 ATÉ 2026-11-28 (lote 115 e anteriores) o PDF não reproduzia por causa dos carimbos de tempo, e o
@@ -442,17 +457,45 @@ def descrever_diferenca_png(dif: dict) -> str:
             f"(R, G, B, A) {dif['diferenca_maxima_por_canal']}; caixa envolvente x {x0}–{x1}, y {y0}–{y1}")
 
 
-def comparar_figura(novo: Path, referencia: Path) -> dict:
-    """Figura regerada contra a do livro (lote 129): sha256 dos dois e, para PNG diferente, a diferença em pixels.
+TOLERANCIA_PNG_PIXELS = 4      # lote 130: o dobro do único desvio espontâneo medido (2.3: 2 pixels)
+TOLERANCIA_PNG_DIFERENCA = 1   # lote 130: 1 unidade por canal, o que a variação de 1 ulp do layout produz
 
-    O critério continua o do cabeçalho (sha256 idêntico); "identico" é só isso. O resto informa o tamanho
-    do desvio, que no lote 118 faltou e deixou um desvio intermitente arquivado como troca única."""
+
+def comparar_figura(novo: Path, referencia: Path) -> dict:
+    """Figura REGERADA POR ROTEIRO contra a do livro (lotes 129 e 130). Não usar para produto de dado.
+
+    Devolve sha256 dos dois, "identico" (só sha256) e "aprovado" com "criterio":
+    - PDF (e qualquer formato que não seja PNG): aprovado só com sha256 idêntico;
+    - PNG: aprovado com sha256 idêntico, ou por tolerância de antisserrilhado se o tamanho em pixels for
+      o mesmo e no máximo TOLERANCIA_PNG_PIXELS pixels diferirem, com no máximo TOLERANCIA_PNG_DIFERENCA
+      unidade por canal (ver o cabeçalho). Quando tolera, "tolerado" registra pixels, máximo e caixa.
+    Para PNG diferente, "diferenca_png" e "descricao" saem sempre, aprovado ou não."""
     novo, referencia = Path(novo), Path(referencia)
     out = {"arquivo": novo.name, "sha256_novo": sha256(novo), "sha256_referencia": sha256(referencia)}
     out["identico"] = out["sha256_novo"] == out["sha256_referencia"]
-    if not out["identico"] and novo.suffix.lower() == ".png":
-        out["diferenca_png"] = diferenca_png(novo, referencia)
-        out["descricao"] = descrever_diferenca_png(out["diferenca_png"])
+    if out["identico"]:
+        out.update(aprovado=True, criterio="sha256 idêntico")
+        return out
+    if novo.suffix.lower() != ".png":
+        out.update(aprovado=False, criterio="reprovado: sha256 diferente (formato sem tolerância)")
+        return out
+    dif = diferenca_png(novo, referencia)
+    out["diferenca_png"] = dif
+    out["descricao"] = descrever_diferenca_png(dif)
+    if not dif.get("mesmo_tamanho"):
+        out.update(aprovado=False, criterio="reprovado: tamanho em pixels diferente (nunca tolerado)")
+    elif dif["pixels_diferentes"] > TOLERANCIA_PNG_PIXELS:
+        out.update(aprovado=False, criterio=f"reprovado: {dif['pixels_diferentes']} pixels diferentes, acima de {TOLERANCIA_PNG_PIXELS}")
+    elif max(dif["diferenca_maxima_por_canal"]) > TOLERANCIA_PNG_DIFERENCA:
+        out.update(aprovado=False, criterio=(f"reprovado: diferença máxima {max(dif['diferenca_maxima_por_canal'])} por canal, "
+                                             f"acima de {TOLERANCIA_PNG_DIFERENCA}"))
+    else:
+        out.update(aprovado=True, criterio=(f"tolerância de antisserrilhado (lote 130): até {TOLERANCIA_PNG_PIXELS} pixels "
+                                            f"de até {TOLERANCIA_PNG_DIFERENCA} unidade, mesmo tamanho"),
+                   tolerado={"pixels_diferentes": dif["pixels_diferentes"],
+                             "diferenca_maxima_por_canal": dif["diferenca_maxima_por_canal"],
+                             "caixa_envolvente": dif["caixa_envolvente"]})
+        logger.info("%s: aprovado por tolerância de antisserrilhado — %s", novo.name, out["descricao"])
     return out
 
 
