@@ -35,6 +35,31 @@ def carregar_area_estudo(caminho: Path = CAMINHO_AREA_ESTUDO_PADRAO) -> gpd.GeoD
     return gdf
 
 
+CAMINHO_SETORES_CENSO2022_PADRAO = (
+    Path(__file__).resolve().parents[2] / "data" / "raw" / "vetor" / "setores-censitarios_ibge_2022_vetorial.gpkg"
+)
+
+
+def carregar_municipio_censo2022(codigo_ibge: str,
+                                 caminho: Path = CAMINHO_SETORES_CENSO2022_PADRAO) -> gpd.GeoDataFrame:
+    """Limite municipal pela malha de setores do Censo 2022 (IBGE), dissolvida pelo CD_MUN.
+
+    Alternativa a carregar_area_estudo() quando a rodada pede explicitamente a
+    malha do Censo 2022 (ex.: comparação com recortes já medidos nessa malha).
+    Gerada por scripts/download/ do Censo 2022; aqui só é lida e dissolvida.
+    """
+    if not caminho.exists():
+        raise FileNotFoundError(f"Malha de setores do Censo 2022 não encontrada em {caminho}.")
+    setores = gpd.read_file(caminho)
+    setores = setores[setores["CD_MUN"].astype(str) == str(codigo_ibge)]
+    if setores.empty:
+        raise ValueError(f"Nenhum setor do Censo 2022 com CD_MUN={codigo_ibge} em {caminho}.")
+    if setores.crs is None:
+        raise ValueError(f"{caminho} não possui CRS definido.")
+    municipio = setores.dissolve(by="CD_MUN").reset_index()[["CD_MUN", "geometry"]]
+    return municipio.to_crs(CRS_PADRAO)  # reprojeção explícita ao padrão do projeto
+
+
 def recortar_vetor(gdf: gpd.GeoDataFrame, area_estudo: gpd.GeoDataFrame | None = None) -> gpd.GeoDataFrame:
     """Recorta um GeoDataFrame pela área de estudo (clip), reprojetando se necessário."""
     if area_estudo is None:
