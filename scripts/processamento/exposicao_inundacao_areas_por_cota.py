@@ -23,6 +23,7 @@ import pandas as pd
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 from recorte_municipio import carregar_area_estudo  # noqa: E402  referência única do recorte
 
 CRS = "EPSG:31981"  # SIRGAS 2000 / UTM 21S: área medida em metros
@@ -106,7 +107,7 @@ def main() -> None:
     arq.with_suffix(".md").write_text("\n".join(md), encoding="utf-8")
 
     meta = {"produto": arq.name, "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"), "codigo_ibge": cod, "crs": CRS,
-            "status": "pendente de conferência", "ligado_ao_portal": False, "script": SCRIPT,
+            "status": conferencia.STATUS_PENDENTE, "ligado_ao_portal": False, "script": SCRIPT,
             "fontes": ["SGB — manchas de inundação por cota (data/raw/vetor/cotas-inundacao_sgb_atual_vetorial.gpkg)", "IBGE — limite municipal (config/area_estudo.geojson)",
                        f"conferência: {TAB_IN15.relative_to(RAIZ)}", f"conferência: {TAB_ENDERECOS.relative_to(RAIZ)}", f"conferência: {RELATORIO}"],
             "descricao": "para cada cota do SGB, as três áreas que circulam no projeto, com a definição de cada uma; insumo da nota de método do livro",
@@ -121,7 +122,7 @@ def main() -> None:
                         "parte fora do limite: outra margem do rio; 0,14 km² caem dentro do município pela malha municipal da UF (diferença de traçado entre malhas), nada em município vizinho (conferido na A25)"],
             "formatos": ["csv (longo, valores não arredondados)", "md (largo, para leitura, duas casas)"],
             "fora_do_git": "data/processed/ é ignorado"}
-    arq.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    conferencia.registrar_meta(arq, meta, destino_json=arq.with_suffix(".json"))
     print(w.round(4).to_string(index=False))
     print("gravado", arq.relative_to(RAIZ), "(+ .md, .json)")
 

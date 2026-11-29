@@ -61,6 +61,7 @@ from matplotlib.patches import Patch  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.append(str(RAIZ / "scripts" / "utils"))
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 sys.path.append(str(RAIZ / "scripts" / "processamento"))
 sys.path.append(str(RAIZ / "scripts" / "exploracao"))
 sys.path.append(str(RAIZ / "scripts" / "download"))
@@ -144,11 +145,9 @@ def sidecar(caminho: Path, **campos) -> None:
             "script": SCRIPT, "uso": "exposição da população ao calor de superfície (rodada 75); exploratório, fora do portal",
             "status": "extraido"}
     meta.update(campos)
-    if caminho.exists():
-        meta["tamanho_bytes"] = caminho.stat().st_size
-        meta["sha256"] = sha256(caminho)
+    # tamanho_bytes/sha256 entram em conferencia.registrar_meta, que preserva conferência já registrada
     destino = caminho.with_suffix(".json") if caminho.suffix == ".gpkg" else caminho.with_name(caminho.name + ".json")
-    destino.write_text(json.dumps(meta, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    conferencia.registrar_meta(caminho, meta, destino_json=destino)
 
 
 def gravar_csv(df: pd.DataFrame, caminho: Path, **campos) -> None:

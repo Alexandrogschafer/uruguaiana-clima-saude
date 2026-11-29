@@ -36,6 +36,9 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / "utils"))
+import conferencia  # noqa: E402
+
 RAIZ = Path(__file__).resolve().parents[2]
 PROC = RAIZ / "data" / "processed" / "lst"
 SCRIPT = "scripts/processamento/lst_congelamento.py"
@@ -80,6 +83,8 @@ def tipo(p: Path) -> str:
 def marcar(p: Path, conferido_em: str, extra: dict | None = None) -> dict:
     j = irmao(p)
     meta = json.loads(j.read_text(encoding="utf-8"))
+    # lote 104: recusa congelar produto gravado por registrar_meta (arquivo escrito antes do .json)
+    conferencia.exigir_forma_completa(p, meta)
     meta.update(status="conferido", conferido_em=conferido_em, conferido_por=CONFERIDO_POR,
                 congelamento={"script": SCRIPT, "registrado_em": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                               "manifesto": f"manifesto-congelamento_{conferido_em}.csv"})

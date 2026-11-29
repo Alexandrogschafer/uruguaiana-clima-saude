@@ -111,21 +111,47 @@ def gerar_classes_bdia(tema: str) -> None:
     logger.info("gerado: %s", caminho_saida.relative_to(RAIZ_PROJETO))
 
 
-def converter_pocos_siagas() -> None:
+# campos de texto livre do SIAGAS que podem identificar o proprietário (nome de propriedade rural, nome de pessoa,
+# endereço) ao lado da coordenada exata: ficam só no bruto interno (data/raw, fora do git), como o telefone das
+# unidades de saúde (rodada A58). codigo_poco fica: é o identificador do cadastro e permite consultar a origem.
+CAMPOS_RETIRADOS_POCOS = ["nome_poco", "local_poco"]
+MOTIVO_RETIRADA_POCOS = (
+    "nome_poco e local_poco retirados da camada publicada (rodada A58): são texto livre do SIAGAS e cerca de 40 % dos "
+    "locais começam por nome de propriedade rural, alguns com forma de nome de pessoa ou de endereço; com a coordenada "
+    "exata ao lado, identificam o proprietário. A fonte é cadastro federal público e o SGB já publica esses registros: "
+    "a retirada não corrige vazamento, evita republicar a combinação sob o nome do projeto, num portal que não precisa "
+    "desses campos. Os dois campos continuam no bruto interno, fora do git; codigo_poco permite consultar o registro "
+    "completo no SIAGAS."
+)
+
+
+def converter_pocos_siagas(forcar: bool = False) -> None:
     caminho = DIR_RAW_VETOR / "pocos-agua-subterranea_siagas-cprm_atual_vetorial.gpkg"
     gdf = gpd.read_file(caminho)
+    faltando = [c for c in CAMPOS_RETIRADOS_POCOS if c not in gdf.columns]
+    if faltando:
+        raise ValueError(f"campos a retirar ausentes no bruto (mudou o download?): {faltando}")
+    gdf = gdf.drop(columns=CAMPOS_RETIRADOS_POCOS)
+    saida = DIR_GEOPORTAL / "pocos-agua-subterranea.geojson"
     salvar_geojson_wgs84(
         gdf,
-        DIR_GEOPORTAL / "pocos-agua-subterranea.geojson",
+        saida,
         descricao=(
             "Poços cadastrados no SIAGAS (SGB/CPRM) em Uruguaiana. Campos com alta taxa de "
             "dado faltante na fonte (vazão específica, nível dinâmico/estático, uso da água) "
             "são exibidos no popup como 'sem dado' — o poço não é ocultado por falta de algum "
-            "atributo."
+            "atributo. Nome e local do poço não são publicados (ver motivo_retirada)."
         ),
         fonte={"caminho_origem": str(caminho.relative_to(RAIZ_PROJETO))},
-        transformacao=f"reprojeção {gdf.crs} -> EPSG:4326, sem alteração de geometria/atributos",
+        transformacao=(f"reprojeção {gdf.crs} -> EPSG:4326, sem alteração de geometria; retirados os campos "
+                       f"{', '.join(CAMPOS_RETIRADOS_POCOS)}; demais atributos sem alteração"),
+        forcar=forcar,
     )
+    meta_p = saida.with_suffix(".json")
+    meta = json.loads(meta_p.read_text(encoding="utf-8"))
+    meta.update({"campos_retirados": CAMPOS_RETIRADOS_POCOS, "motivo_retirada": MOTIVO_RETIRADA_POCOS,
+                 "rodada_retirada": "A58"})
+    meta_p.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def converter_app_hidrica() -> None:

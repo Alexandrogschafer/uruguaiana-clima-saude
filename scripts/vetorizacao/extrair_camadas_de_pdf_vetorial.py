@@ -34,6 +34,9 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / "utils"))
+import conferencia  # noqa: E402  (lote 102: regerar não apaga nem sobrescreve o que o responsável conferiu/congelou)
+
 PINTURA = {"S": "traco", "s": "traco", "f": "fill", "F": "fill", "f*": "fill",
            "b": "traco+fill", "b*": "traco+fill", "B": "traco+fill", "B*": "traco+fill", "n": None}
 
@@ -650,7 +653,7 @@ def cotar_curvas(pl, c, tr):
     return df, info
 
 
-def fazer_mdt(curvas, m, destino, epsg):
+def fazer_mdt(curvas, m, destino, epsg, png=None):
     """Modelo de terreno por triangulação linear dos pontos das curvas cotadas."""
     import rasterio
     from rasterio.transform import from_origin
@@ -691,7 +694,7 @@ def fazer_mdt(curvas, m, destino, epsg):
     cb = fig.colorbar(im, ax=ax, orientation="horizontal", fraction=0.035, pad=0.03)
     cb.set_label("Altitude (m) - modelo de terreno interpolado das curvas (extraído de PDF vetorial; não oficial)", fontsize=8)
     ax.set_xticks([]); ax.set_yticks([])
-    fig.savefig(str(destino)[:-4] + "_conferencia.png", facecolor="white", bbox_inches="tight")
+    fig.savefig(png or (str(destino)[:-4] + "_conferencia.png"), facecolor="white", bbox_inches="tight")
     plt.close(fig)
     return {"celula_m": cel, "colunas": nx, "linhas": ny, "pontos_usados": int(len(pts)),
             "area_com_dado_km2": round(float(v.size * cel * cel / 1e6), 3),
@@ -806,8 +809,8 @@ def main():
         if gpkg.exists() and not a.forcar:
             print(f"já existe (use --forcar para refazer): {gpkg.name}")
             continue
-        if gpkg.exists():
-            gpkg.unlink()
+        # escreve num temporário: com --forcar, o .gpkg conferido/congelado só é trocado depois da comparação
+        tmp = conferencia.caminho_temporario(gpkg)
         info = {"produto": prod["nome_saida"], "tipo": prod["tipo"], "documento": {**doc, "sha256": h},
                 "epsg": epsg, "georreferenciamento": par["georreferenciamento"], **atr,
                 "observacoes": prod.get("observacoes", ""),
@@ -823,7 +826,7 @@ def main():
                 df = df.set_crs(epsg)
                 for k, v in atr.items():
                     df[k] = v
-                df.to_file(gpkg, layer=nome, driver="GPKG")
+                df.to_file(tmp, layer=nome, driver="GPKG")
                 c = ent[0]
                 d = {"feicoes": int(len(df)), "geometria": c.get("geometria", "linha"),
                      "camada_cad": c["camada_cad"] if len(ent) == 1 else sorted({x if isinstance(x, str) else ", ".join(x) for x in (e["camada_cad"] for e in ent)})}
@@ -850,22 +853,23 @@ def main():
             df = df.set_crs(epsg)
             for k, v in atr.items():
                 df[k] = v
-            df.to_file(gpkg, layer="curvas_de_nivel", driver="GPKG")
+            df.to_file(tmp, layer="curvas_de_nivel", driver="GPKG")
             info["camadas"]["curvas_de_nivel"] = d
             figs["curvas de nível"] = df
             print(f"  {prod['nome_saida']}: {d}")
             if "mdt" in prod:
                 tif = out / (prod["mdt"]["nome_saida"] + ".tif")
-                dm = fazer_mdt(df, prod["mdt"], tif, epsg)
-                (out / (prod["mdt"]["nome_saida"] + ".json")).write_text(json.dumps(
+                tmp_tif = conferencia.caminho_temporario(tif)
+                dm = fazer_mdt(df, prod["mdt"], tmp_tif, epsg, png=str(tif)[:-4] + "_conferencia.png")
+                conferencia.efetivar(tif, tmp_tif,
                     {"produto": prod["mdt"]["nome_saida"], "tipo": "modelo de terreno", "derivado_de": prod["nome_saida"],
                      "documento": {**doc, "sha256": h}, "epsg": epsg, **atr, **dm,
                      "observacoes": prod["mdt"].get("observacoes", ""),
-                     "gerado_em": datetime.date.today().isoformat()}, ensure_ascii=False, indent=1), encoding="utf-8")
+                     "gerado_em": datetime.date.today().isoformat()}, destino_json=tif.with_suffix(".json"), indent=1)
                 print(f"  {prod['mdt']['nome_saida']}: {dm}")
         else:
             sys.exit(f"tipo de produto desconhecido: {prod['tipo']}")
-        meta.write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"  {gpkg.name}: {conferencia.efetivar(gpkg, tmp, info, destino_json=meta, indent=1)}")
         imagem(figs, str(base) + "_conferencia.png", f"{doc.get('titulo', '')} — {prod['nome_saida']} (extraído de PDF vetorial; não oficial)", quadras,
                {n: v[0] for n, v in prod.get("resumir_por", {}).items() if v})
 

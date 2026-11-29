@@ -81,16 +81,21 @@ NOTA_CENARIOS = ("A resposta real fica entre os dois cenários: o pessimista ret
                  "o otimista mantém as pontes/viadutos do OpenStreetMap. Sem profundidade nem cota do tabuleiro, nenhum dos dois afirma que um trecho é ou não transitável.")
 
 
-def meta(caminho, **kw):
-    return c.gravar_meta(caminho, codigo_ibge=ARGS.codigo_ibge, crs=c.CRS_PADRAO, status=c.STATUS_CONFERENCIA, ligado_ao_portal=False,
-                         script=SCRIPT, fontes=FONTES_META, parametros=PARAMS, **kw)
+def gravar(caminho, escrever, **kw):
+    """Escreve o produto num temporário e grava o .json sem apagar a conferência (scripts/utils/conferencia.py, lote 102)."""
+    return c.gravar_produto_meta(caminho, escrever, codigo_ibge=ARGS.codigo_ibge, crs=c.CRS_PADRAO, status=c.STATUS_CONFERENCIA,
+                                 ligado_ao_portal=False, script=SCRIPT, fontes=FONTES_META, parametros=PARAMS, **kw)
 
 
 def salvar_tab(df: pd.DataFrame, nome: str, descricao: str, **kw) -> None:
     arq = TAB / nome
-    df.to_csv(arq, index=False)
-    meta(arq, descricao=descricao, **kw)
-    logger.info("Tabela: %s (%d linhas)", arq.relative_to(c.RAIZ), len(df))
+    r = gravar(arq, lambda p: df.to_csv(p, index=False), descricao=descricao, **kw)
+    logger.info("Tabela: %s (%d linhas; %s)", arq.relative_to(c.RAIZ), len(df), r)
+
+
+def salvar_camada(gdf: gpd.GeoDataFrame, caminho, camada: str, descricao: str, **kw) -> None:
+    r = gravar(caminho, lambda p: gdf.to_file(p, driver="GPKG", layer=camada), descricao=descricao, **kw)
+    logger.info("Camada: %s (%d feições; %s)", caminho.name, len(gdf), r)
 
 
 def wmean(v, w):
@@ -643,8 +648,7 @@ def main() -> None:
     cols = ["COD_UNICO_ENDERECO", "setor_2022", "bairro", "zona", "pop", "pct60", "pct014", "dist_via_m", "ligado_ao_no", "dist_base_m", "unid_base",
             *[f"exp_cum_{k}" for k in K], *[x for k in K for cen in CENARIOS for x in (f"cls_{k}_{cen[:3]}", f"acr_{k}_{cen[:3]}", f"unid_{k}_{cen[:3]}")], "geometry"]
     out = CAMADAS / "enderecos-acessibilidade-inundacao_osm-sgb-cnes-ibge_2022_pontos.gpkg"
-    end[cols].to_file(out, driver="GPKG", layer="enderecos")
-    meta(out, descricao="endereços com distância de base à unidade ESF/UBS mais próxima e classe por cota e cenário (pes/oti)", fora_do_git="data/processed/ é ignorado; não publicar")
+    salvar_camada(end[cols], out, "enderecos", descricao="endereços com distância de base à unidade ESF/UBS mais próxima e classe por cota e cenário (pes/oti)", fora_do_git="data/processed/ é ignorado; não publicar")
     tr = trechos[["u", "v", "highway", "nome_via", "ponte", "geometry"]].copy()
     tr["eid"] = tr.index
     tr = tr.reset_index(drop=True)
@@ -654,25 +658,23 @@ def main() -> None:
     tr["cota_entra"] = np.select([intr[k].values for k in K], K, default=0)
     tr["ponte_id"] = tr.eid.map({int(e): p.ponte for p in pontes.itertuples() for e in str(p.eids).split(";")})
     out = CAMADAS / "trechos-interrompidos-cotas_osm-sgb_atual_linhas.gpkg"
-    tr.to_file(out, driver="GPKG", layer="trechos")
-    meta(out, descricao="trechos de via não direcionados com a interrupção por cota (limiar padrão) e a extensão dentro da mancha", fora_do_git="sim")
+    salvar_camada(tr, out, "trechos", descricao="trechos de via não direcionados com a interrupção por cota (limiar padrão) e a extensão dentro da mancha", fora_do_git="sim")
     out = CAMADAS / "pontes-inventario_osm-sgb-bho_atual_linhas.gpkg"
-    pontes.to_file(out, driver="GPKG", layer="pontes")
-    meta(out, descricao="pontes do OSM perto das manchas (inventário para conferência em campo)", fora_do_git="sim")
+    salvar_camada(pontes, out, "pontes", descricao="pontes do OSM perto das manchas (inventário para conferência em campo)", fora_do_git="sim")
     out = CAMADAS / "ilhas-rede-cotas_osm-sgb_atual_poligonos.gpkg"
-    gpd.GeoDataFrame(ilhas_geo, crs=c.CRS_PADRAO, columns=["cota_cm", "cenario", "ilha", "tipo", "enderecos", "pop_estimada", "unidade_dentro", "geometry"]).to_file(out, driver="GPKG", layer="ilhas")
-    meta(out, descricao="contorno (buffer de 40 m) das ilhas da rede por cota e cenário", fora_do_git="sim")
+    salvar_camada(gpd.GeoDataFrame(ilhas_geo, crs=c.CRS_PADRAO, columns=["cota_cm", "cenario", "ilha", "tipo", "enderecos", "pop_estimada", "unidade_dentro", "geometry"]),
+                  out, "ilhas", descricao="contorno (buffer de 40 m) das ilhas da rede por cota e cenário", fora_do_git="sim")
     out = CAMADAS / "trechos-criticos_osm-sgb_atual_linhas.gpkg"
-    gpd.GeoDataFrame(crit.merge(tr[["eid", "geometry"]], on="eid"), crs=c.CRS_PADRAO).to_file(out, driver="GPKG", layer="criticos")
-    meta(out, descricao="trechos críticos (Tarefa 4)", fora_do_git="sim")
-    cruz[0].to_file(CAMADAS / "cruzamentos-via-curso-dagua_osm-bho_atual_pontos.gpkg", driver="GPKG", layer="cruzamentos")
-    meta(CAMADAS / "cruzamentos-via-curso-dagua_osm-bho_atual_pontos.gpkg", descricao="cruzamentos de via (não ponte) com curso d'água da BHO perto das manchas; com_ponte = ponte do OSM a até 60 m", fora_do_git="sim")
+    salvar_camada(gpd.GeoDataFrame(crit.merge(tr[["eid", "geometry"]], on="eid"), crs=c.CRS_PADRAO), out, "criticos", descricao="trechos críticos (Tarefa 4)", fora_do_git="sim")
+    salvar_camada(cruz[0], CAMADAS / "cruzamentos-via-curso-dagua_osm-bho_atual_pontos.gpkg", "cruzamentos", descricao="cruzamentos de via (não ponte) com curso d'água da BHO perto das manchas; com_ponte = ponte do OSM a até 60 m", fora_do_git="sim")
 
     resumo = {"rede": info_rede, "conferencias": conf, "cruzamentos_sem_ponte": cruz[1], "cotas": K, "tr_anos": TR,
               "unidades_destino": list(unid.loc[unid.destino, "rotulo"]), "unidades_na_mancha": {k: list(unid.loc[unid_na_mancha[k], "rotulo"]) for k in K},
               "sede_distrito": sede}
     arq = TAB / "acessibilidade-resumo-e-conferencias_osm-sgb-cnes-ibge_2022_municipal.json"
-    arq.write_text(json.dumps({"produto": arq.name, "status": c.STATUS_CONFERENCIA, "script": SCRIPT, "parametros": PARAMS, **resumo}, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    # o produto é o próprio .json: compara o conteúdo antes de regravar (conferencia.gravar_json_produto)
+    c.conferencia.gravar_json_produto(arq, json.loads(json.dumps({"produto": arq.name, "status": c.STATUS_CONFERENCIA, "script": SCRIPT,
+                                                                   "parametros": PARAMS, **resumo}, default=str)))
     print(json.dumps(resumo, ensure_ascii=False, indent=1, default=str))
 
 

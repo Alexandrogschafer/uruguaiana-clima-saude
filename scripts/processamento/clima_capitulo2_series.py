@@ -3,10 +3,13 @@ Séries de clima do capítulo 2 do livro (rodada A69): grava em data/processed/
 os números que antes só existiam dentro das figuras.
 
 Partes (cada produto tem .json irmão):
-  A1  climatologia mensal 1961-2025 do BR-DWGD (pixel urbano e média municipal)
-  A2  série anual 1961-2025 do BR-DWGD, com resumo no .json
-  A3  tendência (Mann-Kendall com correção de empates + Sen, IC 95 %) da série anual
-  A4  sazonalidade da climatologia (trimestre e mês mais chuvosos, amplitude térmica)
+  A1  climatologia mensal 1961-2024 do BR-DWGD (pixel urbano e média municipal)
+  A2  série anual 1961-2025 do BR-DWGD (2025 só para desenho), com resumo 1961-2024 no .json
+  A3  tendência (Mann-Kendall com correção de empates + Sen, IC 95 %), janelas 1961-2024 e 1991-2024
+  A4  sazonalidade da climatologia 1961-2024 (trimestre e mês mais chuvosos, amplitude térmica)
+
+Regra do período (lote 91, scripts/utils/periodo_livro.py): testes, climatologias e resumos terminam em
+2024; 2025 fica na série anual só para ser desenhado esmaecido, fora do teste.
   B1  cobertura ano a ano do pluviômetro ANA 02957001 (1912-1998)
   B2  total anual da 02957001 só nos anos com >= 95 % dos dias com valor
   C1  distâncias das estações ao ponto da sede, ao centroide municipal e à A809
@@ -25,7 +28,7 @@ Distâncias em EPSG:31981 (SIRGAS 2000 / UTM 21S), o CRS de trabalho do
 projeto, como na rodada A11.
 
 Uso:
-    python scripts/processamento/clima_capitulo2_series.py
+    python scripts/processamento/clima_capitulo2_series.py [--partes a,b,c]
 """
 
 from __future__ import annotations
@@ -46,6 +49,7 @@ RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
 from recorte_municipio import CRS_PADRAO, carregar_area_estudo  # noqa: E402
 from tendencia import mann_kendall_sen  # noqa: E402
+from periodo_livro import FIM_TESTE, INICIO_LONGO, INICIO_RECENTE, REGRA  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("clima_capitulo2_series")
@@ -109,6 +113,8 @@ def base_meta(meta_fonte: dict) -> dict:
 
 def a1_climatologia(d: pd.DataFrame, mf: dict) -> pd.DataFrame:
     linhas = []
+    d = d[d["ano"] <= FIM_TESTE]  # climatologia: o rótulo do período é a afirmação (regra do lote 91)
+    n_anos = int(d["ano"].nunique())
     for m, g in d.groupby("m"):
         l = {"mes_num": m, "mes": MESES[m - 1], "n_anos": int(g["pr_pixel_urbano"].notna().sum())}
         for rc in RECORTES:
@@ -120,9 +126,10 @@ def a1_climatologia(d: pd.DataFrame, mf: dict) -> pd.DataFrame:
                       f"amplitude_media_{rc}": r(g[f"amplitude_{rc}"].mean())})
         linhas.append(l)
     c = pd.DataFrame(linhas)
-    gravar(c, "clima_br-dwgd-climatologia_1961-2025_mensal", {
-        **base_meta(mf), "periodo": [1961, 2025],
-        "transformacao": "por mês do calendário, sobre os 65 anos: mediana, média e percentis (pandas, interpolação "
+    gravar(c, f"clima_br-dwgd-climatologia_{INICIO_LONGO}-{FIM_TESTE}_mensal", {
+        **base_meta(mf), "periodo": [INICIO_LONGO, FIM_TESTE], "regra_periodo": REGRA,
+        "substitui": "clima_br-dwgd-climatologia_1961-2025_mensal (lote 91)",
+        "transformacao": f"por mês do calendário, sobre os {n_anos} anos: mediana, média e percentis (pandas, interpolação "
                          "linear — a mesma da figura 2.1) da chuva mensal; média de Tmax e de Tmin mensais; "
                          "amplitude_media = média de (Tmax − Tmin) do mês",
         "unidades": {"pr_*": "mm/mês", "tmax_media_*, tmin_media_*, amplitude_media_*": "°C"}})
@@ -145,11 +152,15 @@ def a2_anual(d: pd.DataFrame, mf: dict) -> tuple[pd.DataFrame, dict]:
                       f"n_meses_pr_{rc}": int(pr.notna().sum()), f"n_meses_temp_{rc}": int(ok.sum())})
         linhas.append(l)
     a = pd.DataFrame(linhas)
-    resumo = {}
+    resumo, fora = {}, {}
+    ar = a[a["ano"] <= FIM_TESTE].set_index("ano")  # resumos até FIM_TESTE (regra do lote 91)
     for rc in RECORTES:
-        pr = a.set_index("ano")[f"pr_total_mm_{rc}"].dropna()
-        tx = a.set_index("ano")[f"tmax_media_{rc}"].dropna()
-        tn = a.set_index("ano")[f"tmin_media_{rc}"].dropna()
+        pr = ar[f"pr_total_mm_{rc}"].dropna()
+        tx = ar[f"tmax_media_{rc}"].dropna()
+        tn = ar[f"tmin_media_{rc}"].dropna()
+        fora[rc] = {int(k): {"pr_total_mm": r(v[f"pr_total_mm_{rc}"], 1), "tmax_media_c": r(v[f"tmax_media_{rc}"]),
+                             "tmin_media_c": r(v[f"tmin_media_{rc}"])}
+                    for k, v in a[a["ano"] > FIM_TESTE].set_index("ano").iterrows()}
         resumo[rc] = {
             "pr_media_periodo_mm": r(pr.mean(), 1), "pr_mediana_periodo_mm": r(pr.median(), 1),
             "pr_desvio_padrao_mm": r(pr.std(), 1),
@@ -164,7 +175,8 @@ def a2_anual(d: pd.DataFrame, mf: dict) -> tuple[pd.DataFrame, dict]:
             "ano_mais_quente_por_tmin": {"ano": int(tn.idxmax()), "tmin_media_c": r(tn.max())},
         }
     gravar(a, "clima_br-dwgd_1961-2025_anual", {
-        **base_meta(mf), "periodo": [1961, 2025],
+        **base_meta(mf), "periodo": [1961, 2025], "periodo_do_resumo": [INICIO_LONGO, FIM_TESTE], "regra_periodo": REGRA,
+        "anos_fora_do_resumo": fora,
         "transformacao": "por ano civil: soma dos 12 meses de chuva (só com os 12 meses presentes); Tmax, Tmin e "
                          "tmed_simples como média dos meses ponderada pelos dias do mês (equivale à média dos dias); "
                          "n_meses_* = meses com valor",
@@ -180,7 +192,7 @@ def a3_tendencia(a: pd.DataFrame, mf: dict) -> pd.DataFrame:
     s = a.set_index("ano")
     for rc in RECORTES:
         for v, rot in variaveis.items():
-            for ini, fim in ((1961, 2025), (1991, 2025)):
+            for ini, fim in ((INICIO_LONGO, FIM_TESTE), (INICIO_RECENTE, FIM_TESTE)):
                 y = s.loc[ini:fim, f"{v}_{rc}"]
                 t = mann_kendall_sen(y)
                 linhas.append({"recorte": rc, "variavel": v, "descricao": rot, "janela": f"{ini}-{fim}",
@@ -189,8 +201,9 @@ def a3_tendencia(a: pd.DataFrame, mf: dict) -> pd.DataFrame:
                                "ic95_inf": t["sen_ic95_inf_por_10_anos"], "ic95_sup": t["sen_ic95_sup_por_10_anos"],
                                "significativo_5pct": bool(t["mk_p"] < 0.05)})
     t = pd.DataFrame(linhas)
-    gravar(t, "clima_br-dwgd-tendencia_1961-2025_anual", {
+    gravar(t, f"clima_br-dwgd-tendencia_{INICIO_LONGO}-{FIM_TESTE}_anual", {
         **base_meta(mf), "entrada_anual": "data/processed/clima_br-dwgd_1961-2025_anual.csv",
+        "regra_periodo": REGRA, "substitui": "clima_br-dwgd-tendencia_1961-2025_anual (lote 91)",
         "metodo": RESSALVA_MK, "ressalva_tmed_simples": RESSALVA_TMED,
         "unidades": {"sen_por_decada, ic95_*": "unidade da variável por década (mm ou °C por 10 anos)"},
         "significancia": "significativo_5pct = p < 0,05 (bicaudal)"})
@@ -211,7 +224,7 @@ def a4_sazonalidade(c: pd.DataFrame, mf: dict) -> dict:
         baixo = min(tri, key=lambda t: t["mm"])
         cl = c.set_index("mes")
         out[rc] = {
-            "base": "médias mensais da climatologia 1961–2025 (pr_media)",
+            "base": f"médias mensais da climatologia {INICIO_LONGO}–{FIM_TESTE} (pr_media)",
             "total_anual_da_climatologia_mm": r(total, 1),
             "trimestre_mais_chuvoso": top, "trimestre_menos_chuvoso": baixo, "todos_os_trimestres": tri,
             "mes_mais_chuvoso": {"mes": med.idxmax(), "mm": r(med.max(), 1)},
@@ -224,8 +237,9 @@ def a4_sazonalidade(c: pd.DataFrame, mf: dict) -> dict:
             "amplitude_media_mensal_c": r(cl[f"amplitude_media_{rc}"].mean()),
             "amplitude_por_mes_c": {m: cl.loc[m, f"amplitude_media_{rc}"] for m in MESES},
         }
-    gravar(None, "clima_br-dwgd-sazonalidade_1961-2025_climatologia", {
-        **base_meta(mf), "entrada_climatologia": "data/processed/clima_br-dwgd-climatologia_1961-2025_mensal.csv",
+    gravar(None, f"clima_br-dwgd-sazonalidade_{INICIO_LONGO}-{FIM_TESTE}_climatologia", {
+        **base_meta(mf), "entrada_climatologia": f"data/processed/clima_br-dwgd-climatologia_{INICIO_LONGO}-{FIM_TESTE}_mensal.csv",
+        "regra_periodo": REGRA, "substitui": "clima_br-dwgd-sazonalidade_1961-2025_climatologia (lote 91)",
         "transformacao": "trimestre = 3 meses consecutivos (circular, inclui dez–fev) somando as médias mensais; parcela "
                          "sobre a soma das 12 médias; razão = média do mês mais chuvoso / média do mês mais seco; "
                          "amplitude anual = Tmax média de janeiro − Tmin média de julho; amplitude média mensal = média "
@@ -371,14 +385,21 @@ def c2_cobertura() -> pd.DataFrame:
 
 
 def main() -> None:
-    d, mf = dwgd()
-    c = a1_climatologia(d, mf)
-    a, _ = a2_anual(d, mf)
-    a3_tendencia(a, mf)
-    a4_sazonalidade(c, mf)
-    b_ana("02957001")
-    c1_distancias()
-    c2_cobertura()
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--partes", default="a,b,c", help="a = BR-DWGD (A1-A4); b = ANA 02957001; c = estações (C1, C2)")
+    partes = set(ap.parse_args().partes.split(","))
+    if "a" in partes:
+        d, mf = dwgd()
+        c = a1_climatologia(d, mf)
+        a, _ = a2_anual(d, mf)
+        a3_tendencia(a, mf)
+        a4_sazonalidade(c, mf)
+    if "b" in partes:
+        b_ana("02957001")
+    if "c" in partes:
+        c1_distancias()
+        c2_cobertura()
 
 
 if __name__ == "__main__":

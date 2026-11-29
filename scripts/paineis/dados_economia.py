@@ -106,6 +106,9 @@ def calcular(e: dict) -> dict:
     ar = lambda c: pam[(pam.variavel_id == 216) & (pam.categoria == c)].set_index("periodo").valor
     rb = lambda c: reb[reb.categoria == c].set_index("periodo").valor
     anos_pam = sorted(int(x) for x in ar("Arroz (em casca)").index)
+    # produção do arroz (variável 214), só para conferir o texto do pico do VAB (rodada A60); não entra nos dados do painel
+    d["arroz_producao_t"] = {int(k): float(v) for k, v in
+                             pam[(pam.variavel_id == 214) & (pam.categoria == "Arroz (em casca)")].set_index("periodo").valor.items()}
     d["pam"] = [{"ano": a, "arroz_area_colhida_ha": float(ar("Arroz (em casca)")[a]), "soja_area_colhida_ha": float(ar("Soja (em grão)")[a]),
                  "area_colhida_total_ha": float(ar("Total")[a]), "bovino_cabecas": int(rb("Bovino")[a]), "ovino_cabecas": int(rb("Ovino")[a])} for a in anos_pam]
     c = pd.read_csv(e["caged"])
@@ -159,6 +162,14 @@ def notas_kpis(d: dict):
     agro = max(cp, key=lambda r: r["vab_agropecuaria_pct"])
     agro_min = min(r["vab_agropecuaria_pct"] for r in cp)
     p0, p1 = pam[0], pam[-1]
+    # rodada A60: o texto do pico diz "preço alto e safra recorde, em área estável" só se os dados confirmarem as duas coisas;
+    # antes dizia "preço, não volume", tomando a área colhida como volume (a produção de 2021 é a maior da série)
+    prod, area = d["arroz_producao_t"], {r["ano"]: r["arroz_area_colhida_ha"] for r in pam}
+    a_pico = agro["ano"]
+    recorde = prod.get(a_pico) == max(prod.values())
+    area_estavel = (a_pico - 1) in area and abs(area[a_pico] / area[a_pico - 1] - 1) < 0.05
+    if not (recorde and area_estavel):
+        raise ValueError(f"o texto do pico do VAB ({a_pico}) supõe safra recorde e área estável, e os dados não confirmam: reescrever")
     pct_arroz = 100 * p1["arroz_area_colhida_ha"] / p1["area_colhida_total_ha"]
     mi = lambda v: f"{br(v / 1e6, 2)} milhão" if v >= 1e6 else f"{br(v / 1e3, 1)} mil"
     c0, c1 = cg[0], cg[-1]
@@ -191,8 +202,9 @@ def notas_kpis(d: dict):
         "eco_meta_vab": f"% do VAB total · {cp[0]['ano']}–{cp[-1]['ano']}",
         "eco_nota_pib": (f"{'/'.join(map(str, sem_pc))} não tem PIB per capita (sem fonte de população nesse ano) e {'/'.join(map(str, sem_comp))} não têm "
                          f"detalhamento setorial (a fonte só publica VAB por atividade até {cp[-1]['ano']}, mesmo com o PIB total mais recente). O pico da "
-                         f"agropecuária no VAB em {agro['ano']} ({br(agro['vab_agropecuaria_pct'], 1, 0)}%) é um choque de **preço** do arroz, não de "
-                         "volume — a área colhida (abaixo) fica estável no mesmo período."),
+                         f"agropecuária no VAB em {a_pico} ({br(agro['vab_agropecuaria_pct'], 1, 0)}%) junta **preço** alto do arroz e **safra recorde**: "
+                         f"a produção de {a_pico} é a maior da série da PAM ({p0['ano']}–{p1['ano']}), colhida numa área quase igual à do ano anterior "
+                         "(abaixo) — o ganho veio do rendimento por hectare."),
         "eco_meta_pam": f"PAM · {p0['ano']}–{p1['ano']} · hectares",
         "eco_meta_ppm": f"PPM · {p0['ano']}–{p1['ano']} · cabeças",
         "eco_nota_pam": (f"Arroz irrigado domina a lavoura do município (~{br(pct_arroz)}% da área colhida em {p1['ano']}); soja começou a crescer a "
@@ -256,7 +268,7 @@ def notas_kpis(d: dict):
         ],
         "kpis_economia": [
             {"rotulo": "PIB per capita", "prefixo": "R$ ", "valor": br(pc[-1]["pib_per_capita"], 1, 0), "unidade": "", "sub": f"{pc[-1]['ano']} · mais recente disponível"},
-            {"rotulo": "Agropecuária no VAB (pico)", "valor": br(agro["vab_agropecuaria_pct"], 1, 0), "unidade": " %", "sub": f"{agro['ano']} · choque de preço do arroz, não de volume"},
+            {"rotulo": "Agropecuária no VAB (pico)", "valor": br(agro["vab_agropecuaria_pct"], 1, 0), "unidade": " %", "sub": f"{agro['ano']} · preço alto e safra recorde"},
             {"rotulo": "Saldo Novo CAGED acumulado", "valor": br(c1["saldo_acumulado"]), "unidade": " vínculos",
              "sub": f"{rot_c(c0['competencia'])} a {rot_c(c1['competencia'])} ({len(cg)} meses)"},
             {"rotulo": "Vínculos formais ativos (RAIS)", "valor": br(total_rais), "unidade": " vínculos", "sub": f"retrato em 31/12/{d['rais_ano']}"},

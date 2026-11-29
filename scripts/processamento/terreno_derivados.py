@@ -146,6 +146,13 @@ def calcular_hipsometria(caminho_mdt_municipal: Path, intervalo_m: float) -> tup
     return CAMINHO_HIPSOMETRIA, legenda
 
 
+def referencia_vertical_do_bruto() -> list:
+    meta = json.loads(CAMINHO_MDT.with_suffix(".json").read_text(encoding="utf-8"))
+    if "referencia_vertical" not in meta:
+        raise ValueError("o .json do MDT não tem 'referencia_vertical' — rodar de novo scripts/download/terreno_anadem.py")
+    return meta["referencia_vertical"]
+
+
 def montar_metadados_base(descricao: str, transformacao: str, extra: dict | None = None) -> dict:
     metadados = {
         "descricao": descricao,
@@ -154,6 +161,8 @@ def montar_metadados_base(descricao: str, transformacao: str, extra: dict | None
         "entrada_gerada_por": "scripts/download/terreno_anadem.py",
         "area_recorte": "config/area_estudo.geojson (área de estudo municipal — não a estendida)",
         "crs": CRS_PADRAO,
+        # herdada do .json do bruto (rodada A58): altitude do ANADEM sem datum declarado, incompatível com cota de régua
+        "referencia_vertical": referencia_vertical_do_bruto(),
         "transformacao_aplicada": transformacao,
         "data_processamento": datetime.now(timezone.utc).isoformat(),
     }

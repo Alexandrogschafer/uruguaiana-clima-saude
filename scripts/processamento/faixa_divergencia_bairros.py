@@ -36,6 +36,8 @@ from shapely.geometry import box
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "scripts" / "processamento"))
+sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 sys.path.insert(0, str(RAIZ / "scripts" / "figuras_livro"))
 import bairros_ibge_x_prefeitura_exposicao as bx  # noqa: E402
 import exposicao_inundacao_cenarios as ec  # noqa: E402
@@ -70,9 +72,9 @@ def rumo(dx: float, dy: float) -> str:
 
 def meta(caminho: Path, **kw) -> None:
     m = {"produto": caminho.name, "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"), "uso": USO,
-         "crs": CRS, "script": SCRIPT, "status": "pendente de conferência", "ligado_ao_portal": False,
+         "crs": CRS, "script": SCRIPT, "status": conferencia.STATUS_PENDENTE, "ligado_ao_portal": False,
          "fora_do_git": "data/processed/ é ignorado; não publicar", **kw}
-    caminho.with_suffix(".json").write_text(json.dumps(m, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    conferencia.registrar_meta(caminho, m, destino_json=caminho.with_suffix(".json"))
 
 
 # ---------------------------------------------------------------- 1. faixa

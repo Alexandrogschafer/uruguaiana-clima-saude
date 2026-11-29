@@ -38,6 +38,7 @@ RAIZ = Path(__file__).resolve().parents[2]
 for p in ("utils", "download", "exploracao", "processamento"):
     sys.path.insert(0, str(RAIZ / "scripts" / p))
 from recorte_municipio import carregar_area_estudo  # noqa: E402
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 import baixar_estacoes_inmet as a11  # noqa: E402  (leitor e regras da rodada A11)
 import lst_levantamento as lev  # noqa: E402  (token e abertura dos COGs do Planetary Computer)
 
@@ -348,7 +349,7 @@ def main() -> None:
     md_ += ["", "Janela: área urbana mapeada pelo SGB (71,4 km²), terra sem a água do OSM. Ar: BR-DWGD diária no pixel urbano até 2025; A809 quando a grade não cobre. "
             "Chuva: 30 dias anteriores (D-30 a D-1), BR-DWGD. SPI-3 do mês (BR-DWGD; MERGE em 2026). Transmitância e incerteza: bandas ST_ATRAN e ST_QA do produto Landsat C2 L2, mediana na terra da janela.", ""]
     SAIDA.with_suffix(".md").write_text("\n".join(md_), encoding="utf-8")
-    SAIDA.with_suffix(".json").write_text(json.dumps({
+    conferencia.registrar_meta(SAIDA.with_suffix(".csv"), json.loads(json.dumps({
         "produto": SAIDA.with_suffix(".csv").name, "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "crs": CRS, "script": SCRIPT, "status": "conferência (rodada A30)",
         "fontes": ["USGS Landsat C2 L2 (LST por cena, QA_PIXEL e bandas auxiliares ST), via Microsoft Planetary Computer",
@@ -360,7 +361,8 @@ def main() -> None:
                    "a809_passagem": "média das leituras de 13 e 14 UTC (passagem Landsat às ~13h43 UTC)",
                    "chuva": "soma de D-n a D-1; vazio se faltar algum dia", "tmax_ar": "BR-DWGD; A809 quando a BR-DWGD não cobre (2026)",
                    "ajuste": "mínimos quadrados LST mediana ~ Tmax; resíduo estudentizado externo"},
-        "alvo": ALVO, "respostas": resp}, ensure_ascii=False, indent=2, default=lambda o: None if (isinstance(o, float) and np.isnan(o)) else str(o)), encoding="utf-8")
+        "alvo": ALVO, "respostas": resp}, default=lambda o: None if (isinstance(o, float) and np.isnan(o)) else str(o))),
+        destino_json=SAIDA.with_suffix(".json"))
     print(json.dumps(resp, ensure_ascii=False, indent=1, default=str)[:6000])
 
 

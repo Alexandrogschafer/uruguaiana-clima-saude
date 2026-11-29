@@ -32,6 +32,7 @@ import pandas as pd
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 from recorte_municipio import carregar_area_estudo  # noqa: E402
 
 CRS = "EPSG:31981"  # SIRGAS 2000 / UTM 21S: áreas e pontos em metros
@@ -239,12 +240,12 @@ def main() -> None:
            for r in corr[corr.tipo.str.startswith("só na malha")].itertuples()]
     md += ["", USO, ""]
     arq.with_suffix(".md").write_text("\n".join(md), encoding="utf-8")
-    arq.with_suffix(".json").write_text(json.dumps({**comum, "produto": arq.name, "status": "pendente de conferência",
+    conferencia.registrar_meta(arq, json.loads(json.dumps({**comum, "produto": arq.name, "status": conferencia.STATUS_PENDENTE,
         "descricao": "áreas de divergência entre as malhas de bairros do IBGE (2022) e da Prefeitura (2017), da maior para a menor dentro de cada tipo",
         "transformacao": f"overlay de interseção em {CRS}; pedaços contínuos com nomes diferentes; pedaços < {a.area_minima_ha:g} ha somados por par; "
                          "cobertura de uma só malha (difference), pedaços >= 1 ha; posição = rumo e distância do ponto representativo ao bairro Centro (IBGE)",
         "resumo": resumo, "divisas_lei": "transcrição do relatório bairros_32_ibge_x_prefeitura_x_lei (2026-10-05), 10 divisas testadas"},
-        ensure_ascii=False, indent=2, default=float), encoding="utf-8")
+        default=float)), destino_json=arq.with_suffix(".json"))
 
     arq2 = SAIDA / f"{NOME_EXP}.csv"
     w.to_csv(arq2, index=False)
@@ -261,13 +262,13 @@ def main() -> None:
         md2 += [""]
     md2 += [USO, ""]
     arq2.with_suffix(".md").write_text("\n".join(md2), encoding="utf-8")
-    arq2.with_suffix(".json").write_text(json.dumps({**comum, "produto": arq2.name, "status": "pendente de conferência",
+    conferencia.registrar_meta(arq2, json.loads(json.dumps({**comum, "produto": arq2.name, "status": conferencia.STATUS_PENDENTE,
         "descricao": "endereços e pessoas expostos por bairro e cota (mancha cumulativa) em três atribuições de bairro",
         "transformacao": "a = atributo bairro dos pontos (bairro IBGE do setor 2022); b e c = sjoin 'within' do ponto nas malhas, em EPSG:31981; "
                          "ponto fora da malha da Prefeitura = '(fora da malha da Prefeitura)' ou, nas duas áreas pintadas com a cor de bairro distante, "
                          "'(área sem bairro ...)'; população = população do setor repartida igualmente entre os seus endereços (estimativa)",
         "conferencias": "a reproduz o IN10 (endereços iguais; pessoas com diferença < 0,06 do arredondamento); totais por cota iguais nas três atribuições",
-        "respostas": resp}, ensure_ascii=False, indent=2, default=float), encoding="utf-8")
+        "respostas": resp}, default=float)), destino_json=arq2.with_suffix(".json"))
     print(json.dumps({"resumo_correspondencia": resumo, "respostas": resp}, ensure_ascii=False, indent=1, default=float))
     print("gravado", arq.relative_to(RAIZ), "e", arq2.relative_to(RAIZ), "(+ .md, .json)")
 

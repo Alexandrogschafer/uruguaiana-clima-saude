@@ -24,6 +24,10 @@ para o .json.
 Tendência da contagem anual de dias com Tmax ≥ 35 °C: Mann-Kendall (com
 correção de empates) e declividade de Sen; mínimos quadrados para referência.
 
+Regra do período (lote 91, scripts/utils/periodo_livro.py): o CSV anual guarda
+1961-2025 (2025 só para desenho, esmaecido); tendências, médias de período e o
+resumo da série do .json terminam em 2024.
+
 Uso:
     python scripts/processamento/clima_br_dwgd_extremos.py
 """
@@ -39,6 +43,8 @@ import pandas as pd
 from scipy import stats
 
 RAIZ = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
+from periodo_livro import FIM_TESTE, INICIO_RECENTE, REGRA  # noqa: E402
 ENTRADA = RAIZ / "data" / "processed" / "clima_br-dwgd_1961-2025_diario.csv"
 SAIDA = RAIZ / "data" / "processed" / "clima_br-dwgd-extremos_1961-2025_anual.csv"
 SERIES = {"pixel_urbano": "pixel urbano", "media_municipal": "média municipal"}
@@ -156,13 +162,17 @@ def main() -> None:
     if df.isna().any().any():
         logger.warning("há NaN na série diária: %s", df.isna().sum().to_dict())
     partes, resumos, tendencias, medias = [], {}, {}, {}
+    teste = df.loc[:f"{FIM_TESTE}-12-31"]
     for suf in SERIES:
-        g, resumos[suf] = indices_serie(df, suf)
+        g, _ = indices_serie(df, suf)          # CSV: todos os anos (2025 só para desenho)
+        _, resumos[suf] = indices_serie(teste, suf)  # resumo da série: até FIM_TESTE
         partes.append(g)
-        y = g[f"dias_tmax_ge35_{suf}"]
-        tendencias[suf] = {"1961-2025": mann_kendall_sen(y), "1991-2025": mann_kendall_sen(y.loc[1991:])}
+        y = g[f"dias_tmax_ge35_{suf}"].loc[:FIM_TESTE]
+        i0 = int(y.index.min())
+        tendencias[suf] = {f"{i0}-{FIM_TESTE}": mann_kendall_sen(y),
+                           f"{INICIO_RECENTE}-{FIM_TESTE}": mann_kendall_sen(y.loc[INICIO_RECENTE:])}
         medias[suf] = {p: round(float(y.loc[int(p[:4]):int(p[5:])].mean()), 2)
-                       for p in ["1961-1990", "1991-2020", "2011-2025"]}
+                       for p in ["1961-1990", "1991-2020", f"2011-{FIM_TESTE}"]}
     out = pd.concat(partes, axis=1)
     out.round(2).to_csv(SAIDA)
 
@@ -185,6 +195,9 @@ def main() -> None:
             "cdd": f"maior sequência de dias consecutivos com chuva < {LIMIAR_SECO:g} mm dentro do ano civil "
                    "(cortada na virada do ano)",
         },
+        "regra_periodo": REGRA,
+        "periodo_csv": "1961-2025 (2025 só para desenho, esmaecido e fora do teste)",
+        "periodo_de_tendencia_medias_e_resumo": f"até {FIM_TESTE}",
         "media_dias_tmax_ge35": medias,
         "tendencia_dias_tmax_ge35": tendencias,
         "resumo_serie": resumos,

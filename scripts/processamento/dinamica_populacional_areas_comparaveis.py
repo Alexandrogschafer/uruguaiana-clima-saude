@@ -277,8 +277,9 @@ def main() -> None:
     por_quad.reset_index().to_csv(c.TABELAS / "populacao-quadrante_ibge-censo_2010-2022_area-comparavel.csv", index=False)
     c.gravar_meta(c.TABELAS / "populacao-quadrante_ibge-censo_2010-2022_area-comparavel.csv", **base,
                   descricao="população por quadrante (NE/SE/SO/NO) em relação ao centro da cidade, pelo centróide da área comparável", centro=desl["centro_da_cidade"])
-    (c.TABELAS / "deslocamento-centro-medio_ibge-censo_2010-2022_municipal.json").write_text(
-        json.dumps({**base, "deslocamento": desl}, ensure_ascii=False, indent=2), encoding="utf-8")
+    # o produto é o próprio .json: compara o conteúdo antes de regravar
+    c.conferencia.gravar_json_produto(c.TABELAS / "deslocamento-centro-medio_ibge-censo_2010-2022_municipal.json",
+                                      json.loads(json.dumps({**base, "deslocamento": desl})))
 
     top = g.dropna(subset=["var_pop_abs"])
     cols_top = ["id_area", "tipo", "referencia", "situacao_2022", "pop_2010", "pop_2022", "var_pop_abs", "var_pop_pct", "classe_mudanca", "dist_centro_km", "direcao_do_centro"]

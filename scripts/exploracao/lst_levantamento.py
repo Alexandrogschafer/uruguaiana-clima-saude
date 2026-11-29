@@ -75,6 +75,7 @@ RAIZ = Path(__file__).resolve().parents[2]
 sys.path.append(str(RAIZ / "scripts" / "utils"))
 sys.path.append(str(RAIZ / "scripts" / "download"))
 from recorte_municipio import CRS_PADRAO, carregar_area_estudo  # noqa: E402
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 from sentinel_planetary_computer import buscar, licenca, pedir, sem_token, sha256  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -157,11 +158,9 @@ def sidecar(caminho: Path, **campos) -> None:
     meta = {"arquivo": caminho.name, "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "script": SCRIPT, "uso": "levantamento (rodada 72); não adotado"}
     meta.update(campos)
-    if caminho.exists() and caminho.is_file():
-        meta["tamanho_bytes"] = caminho.stat().st_size
-        meta["sha256"] = sha256(caminho)
+    # tamanho_bytes e sha256 entram em conferencia (registrar_meta), que também preserva conferência já registrada
     destino = caminho.with_suffix(".json") if caminho.suffix == ".tif" else caminho.with_name(caminho.name + ".json")
-    destino.write_text(json.dumps(meta, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    conferencia.registrar_meta(caminho, meta, destino_json=destino)
 
 
 def gravar_csv(df: pd.DataFrame, caminho: Path, **campos) -> None:
@@ -438,12 +437,17 @@ def ler_na_grade(arq: Path, transform: Affine, w: int, h: int) -> np.ndarray:
     return dst
 
 
-def gravar_produto(arr: np.ndarray, caminho: Path, transform: Affine, **meta) -> None:
+def escrever_tif(arr: np.ndarray, caminho: Path, transform: Affine) -> None:
+    """Só o GeoTIFF (sem .json): usado por quem grava via conferencia.gravar_produto."""
     perfil = {"driver": "GTiff", "dtype": "float32", "count": 1, "crs": CRS_PADRAO, "transform": transform, "width": arr.shape[1],
               "height": arr.shape[0], "nodata": np.nan, "compress": "deflate", "predictor": 3, "tiled": True,
               "blockxsize": 256, "blockysize": 256}
     with rasterio.open(caminho, "w", **perfil) as dst:
         dst.write(arr.astype("float32"), 1)
+
+
+def gravar_produto(arr: np.ndarray, caminho: Path, transform: Affine, **meta) -> None:
+    escrever_tif(arr, caminho, transform)
     sidecar(caminho, **meta)
 
 

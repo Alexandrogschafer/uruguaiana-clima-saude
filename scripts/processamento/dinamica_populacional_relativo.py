@@ -271,7 +271,7 @@ def main() -> None:
     meta_camada["rodada_02_leitura_relativa"] = {"colunas_acrescentadas": novas, "script": SCRIPT, **defin,
                                                  "variacao_pct_municipio": {"populacao": var_pop, "domicilios": var_dom},
                                                  "data": pd.Timestamp.now(tz="UTC").isoformat(timespec="seconds")}
-    camada.with_suffix(".json").write_text(json.dumps(meta_camada, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    c.conferencia.registrar_meta(camada, meta_camada, destino_json=camada.with_suffix(".json"))  # produto mudou: invalida conferência
     antigo = pd.read_csv(csv, dtype=str)
     novo = g.drop(columns="geometry")
     assert list(antigo.id_area) == list(novo.id_area.astype(str)), "ordem das áreas difere do CSV existente"
@@ -281,7 +281,7 @@ def main() -> None:
     antigo.to_csv(csv, index=False)
     meta_csv = json.loads(csv.with_suffix(".json").read_text(encoding="utf-8"))
     meta_csv["rodada_02_leitura_relativa"] = meta_camada["rodada_02_leitura_relativa"]
-    csv.with_suffix(".json").write_text(json.dumps(meta_csv, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    c.conferencia.registrar_meta(csv, meta_csv, destino_json=csv.with_suffix(".json"))
 
     # ----- mapas
     feitos += mapas("lateral")

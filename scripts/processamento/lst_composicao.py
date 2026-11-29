@@ -89,6 +89,7 @@ sys.path.append(str(RAIZ / "scripts" / "download"))
 sys.path.append(str(RAIZ / "scripts" / "exploracao"))
 import lst_levantamento as lev  # noqa: E402
 from recorte_municipio import CRS_PADRAO  # noqa: E402
+import conferencia  # noqa: E402  (lote 102: regerar não apaga nem sobrescreve o que o responsável conferiu/congelou)
 from sentinel_planetary_computer import buscar, pedir, sha256  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -127,23 +128,34 @@ TAB_CENAS = PROC / f"cenas-selecionadas_landsat-c2l2_{PERIODO}.csv"
 # ---------------------------------------------------------------------------
 # utilidades
 # ---------------------------------------------------------------------------
-def sidecar(caminho: Path, **campos) -> None:
-    """Metadado irmão (.json); CSV/PNG/GPKG ganham <nome>.<ext>.json, TIF ganha <nome>.json."""
+def irmao(caminho: Path) -> Path:
+    """TIF/GPKG ganham <nome>.json; CSV/PNG ganham <nome>.<ext>.json."""
+    return caminho.with_suffix(".json") if caminho.suffix in (".tif", ".gpkg") else caminho.with_name(caminho.name + ".json")
+
+
+def _meta(caminho: Path, **campos) -> dict:
     meta = {"arquivo": caminho.name, "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "script": SCRIPT, "uso": "composição de verão da LST (rodadas 73–75); exploratório, fora do portal"}
     meta.update(campos)
-    if caminho.exists() and caminho.is_file():
-        meta["tamanho_bytes"] = caminho.stat().st_size
-        meta["sha256"] = sha256(caminho)
-    destino = caminho.with_suffix(".json") if caminho.suffix in (".tif", ".gpkg") else caminho.with_name(caminho.name + ".json")
-    destino.write_text(json.dumps(meta, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    return meta
+
+
+def sidecar(caminho: Path, **campos) -> None:
+    """Metadado irmão de produto já escrito no lugar (figuras, recortes por cena); conferencia.registrar_meta
+    acrescenta tamanho_bytes/sha256 e preserva conferência registrada."""
+    conferencia.registrar_meta(caminho, _meta(caminho, **campos), destino_json=irmao(caminho))
+
+
+def produto(caminho: Path, escrever, **campos) -> str:
+    """Produto que pode estar conferido/congelado (lst_congelamento.py): escreve num temporário e só troca o
+    arquivo depois de comparar (conferencia.gravar_produto)."""
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    return conferencia.gravar_produto(caminho, escrever, _meta(caminho, **campos), destino_json=irmao(caminho))
 
 
 def gravar_csv(df: pd.DataFrame, caminho: Path, **campos) -> None:
-    caminho.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(caminho, index=False)
-    sidecar(caminho, **campos)
-    logger.info("gravado %s (%d linhas)", caminho.name, len(df))
+    r = produto(caminho, lambda p: df.to_csv(p, index=False), **campos)
+    logger.info("gravado %s (%d linhas; %s)", caminho.name, len(df), r)
 
 
 def verao_de(d: pd.Timestamp) -> int:
@@ -409,8 +421,7 @@ def composicao(a: dict, cenas: pd.DataFrame, g: dict, forcar: bool) -> pd.DataFr
                       "terra_urbana_da_cena": "pixel limpo no núcleo urbanizado IBGE 2019 da AOI, fora dos polígonos de água do OSM e com MNDWI ≤ 0",
                       "indices": "medianas por pixel de NDVI, NDBI e MNDWI das mesmas observações"}
             for var, arr in saidas.items():
-                lev.gravar_produto(arr, nome_comp(var, conjunto, janela), g["transform"])
-                sidecar(nome_comp(var, conjunto, janela), fonte=FONTE, conjunto=conjunto, janela_veroes=janela,
+                produto(nome_comp(var, conjunto, janela), lambda p, arr=arr: lev.escrever_tif(arr, p, g["transform"]), fonte=FONTE, conjunto=conjunto, janela_veroes=janela,
                         cenas_usadas=sj["id"].tolist(), n_cenas=int(len(sj)), regras=regras, crs=CRS_PADRAO, resolucao_m=30,
                         criterio_conjunto=("≥ 95 % limpas, T1, 225/081, rio ≤ cota de alerta (750 cm)" if conjunto == "principal"
                                            else "≥ 80 % limpas, T1, 225/081, máscara por pixel, sem filtro do rio"),
@@ -447,9 +458,8 @@ def terra_mascarada(m: dict, cenas: pd.DataFrame, forcar: bool) -> None:
             continue
         arr = ler_tif(orig)
         arr = np.where(agua, np.nan, arr).astype("float32")
-        lev.gravar_produto(arr, dest, tr)
         meta_orig = json.loads(orig.with_suffix(".json").read_text(encoding="utf-8"))
-        sidecar(dest, fonte=FONTE, conjunto="principal", janela_veroes="2013-2026", origem=orig.name,
+        produto(dest, lambda p: lev.escrever_tif(arr, p, tr), fonte=FONTE, conjunto="principal", janela_veroes="2013-2026", origem=orig.name,
                 cenas_usadas=meta_orig.get("cenas_usadas"), n_cenas=meta_orig.get("n_cenas"), regras=meta_orig.get("regras"),
                 crs=CRS_PADRAO, resolucao_m=30,
                 transformacao_aplicada="cópia do original com NaN onde há polígono de água do OSM ou MNDWI mediano (principal, "
@@ -589,10 +599,8 @@ def agregacao(a: dict, cenas: pd.DataFrame, g: dict, forcar: bool) -> dict:
     grade["mapbiomas_2024_dominante"] = moda_mapbiomas(g, idx, m["dentro"], n)
     grade.insert(0, "id_celula", [f"{int(x)}_{int(y)}" for x, y in zip(grade["x_min"], grade["y_min"])])
     arq = PROC / f"lst-grade_landsat-c2l2-principal_{PERIODO}_250m.gpkg"
-    if arq.exists():
-        arq.unlink()
-    grade.to_file(arq, layer="lst_grade_250m", driver="GPKG")
-    sidecar(arq, **meta_comum, conjunto="principal", janela="2013-2026",
+    # sem apagar antes: o .gpkg conferido só é trocado depois da comparação (conferencia.gravar_produto)
+    produto(arq, lambda p: grade.to_file(p, layer="lst_grade_250m", driver="GPKG"), **meta_comum, conjunto="principal", janela="2013-2026",
             grade="células de 250 m alinhadas a múltiplos de 250 m em EPSG:31981 (mesma origem da grade de densidade de edificações); "
                   "entram as células com algum pixel da AOI",
             juncoes={"n_edificacoes": f"{REF['densidade'].name} pela célula idêntica; vazio se a célula foi suprimida lá ou aqui",
@@ -644,10 +652,8 @@ def agregacao(a: dict, cenas: pd.DataFrame, g: dict, forcar: bool) -> dict:
         princ = longa[(longa["conjunto"] == "principal") & (longa["janela"] == "2013-2026")].drop(columns=["conjunto", "janela"])
         gp = gdf[chaves_u + ["geometry"]].merge(princ, on=chaves_u, how="left")
         arq = PROC / f"lst-{rotulo}_landsat-c2l2-principal_{PERIODO}_vetorial.gpkg"
-        if arq.exists():
-            arq.unlink()
-        gpd.GeoDataFrame(gp, geometry="geometry", crs=CRS_PADRAO).to_file(arq, layer=rotulo.replace("-", "_"), driver="GPKG")
-        sidecar(arq, **meta_comum, unidade=nome, nota=nota_pop, conjunto="principal", janela="2013-2026",
+        produto(arq, lambda p: gpd.GeoDataFrame(gp, geometry="geometry", crs=CRS_PADRAO).to_file(p, layer=rotulo.replace("-", "_"), driver="GPKG"),
+                **meta_comum, unidade=nome, nota=nota_pop, conjunto="principal", janela="2013-2026",
                 n_unidades=int(len(gdf)), n_suprimidas=int(princ["suprimida"].sum()))
         longas[nome] = longa
     res["bairros"], res["setores"] = longas["bairro"], longas["setor"]

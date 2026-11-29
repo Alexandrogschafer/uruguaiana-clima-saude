@@ -8,7 +8,8 @@ por mês (SIH, SINAN) ou contar por ano (focos de queimada).
 Produtos (data/processed/):
   economia-vab-por-atividade_ibge-sidra5938_2002-2023_anual.csv
   arroz-producao_ibge-pam5457_1974-2025_anual.csv   (com valor por tonelada
-      nominal e deflacionado pelo IPCA; ver nota de moeda abaixo)
+      nominal e deflacionado pelo IPCA; ver nota de moeda abaixo; e o rendimento
+      médio publicado pelo IBGE, variável 112, desde a rodada A60)
   emprego-vinculos-por-secao_mte-rais_2025_municipal.csv
   cadunico-familias_mds-ri_2012-2026_anual.csv
   rendimento-domiciliar-per-capita_ibge-censo_2022_municipio-uf-brasil.csv
@@ -25,7 +26,7 @@ Moeda na PAM: o valor da produção vem na moeda corrente de cada ano
 número-índice do IPCA (SIDRA 1737), com base no último ano completo da PAM.
 
 Uso:
-    python scripts/processamento/tabelas_municipais_livro.py [--codigo-ibge 4322400]
+    python scripts/processamento/tabelas_municipais_livro.py [--codigo-ibge 4322400] [--so vab arroz]
 """
 
 import argparse
@@ -66,6 +67,17 @@ def gravar(df: pd.DataFrame, nome: str, entrada: list[Path], fonte: str, transfo
     return arq
 
 
+# consultas à SIDRA 5938 sobre o VAB por atividade dos anos em que só o PIB total está publicado (rodada A60)
+CONSULTAS_VAB = [{
+    "data_consulta_utc": "2026-11-24T21:06:09Z",
+    "consulta": "servicodados.ibge.gov.br/api/v3/agregados/5938, períodos 2020-2023, variáveis 37, 513, 516, 517, 6575, 525; "
+                "conferido também para Brasil, RS e Porto Alegre (variável 513)",
+    "resultado": "2022 e 2023 NÃO publicados: a fonte devolve '...' (não disponível) para o VAB por atividade e suas participações, "
+                 "para o município e também para Brasil e RS; só o PIB total (variável 37) existe para 2022 e 2023. A tabela 5938 é a "
+                 "única do PIB dos Municípios na API (períodos 2002-2023). Produto e figura 6.2 (PIB por setor; era a 6.1 até o lote 89) mantidos até 2021.",
+}]
+
+
 def vab():
     e = R / "pib-municipal_ibge-sidra-tabela5938_2002-2023_municipal.csv"
     p = pd.read_csv(e)
@@ -78,7 +90,8 @@ def vab():
     w = w.reset_index()[["ano"] + list(nomes.values())]
     gravar(w, "economia-vab-por-atividade_ibge-sidra5938_2002-2023_anual.csv", [e],
            "IBGE — PIB dos Municípios, SIDRA tabela 5938", "pivô de variável para coluna; sem cálculo",
-           nota="VAB por atividade publicado até o último ano da série por atividade (NaN depois)")
+           nota="VAB por atividade publicado até o último ano da série por atividade (NaN depois)",
+           consultas_vab_por_atividade=CONSULTAS_VAB)
 
 
 def arroz():
@@ -89,6 +102,10 @@ def arroz():
     out = pd.DataFrame({"ano": a.index.astype(int), "area_colhida_ha": a["Área colhida"].values,
                         "producao_t": a["Quantidade produzida"].values,
                         "valor_producao_moeda_corrente_mil": a["Valor da produção"].values})
+    # rendimento médio PUBLICADO pelo IBGE (variável 112), não calculado aqui (rodada A60)
+    er = R / f"rendimento-arroz_ibge-sidra-tabela5457-v112_{out.ano.min()}-{out.ano.max()}_municipal.csv"
+    rend = pd.read_csv(er).set_index("ano")["rendimento_medio_kg_ha"]
+    out["rendimento_medio_kg_ha_ibge"] = out["ano"].map(rend)
     ipca = pd.read_csv(ei)
     ipca["ano"] = ipca["mes"].str[:4].astype(int)
     meses = ipca.groupby("ano").size()
@@ -98,11 +115,13 @@ def arroz():
     out["valor_por_t_reais_nominal"] = (1000 * out["valor_producao_moeda_corrente_mil"] / out["producao_t"]).where(real)
     out["ipca_media_anual"] = out["ano"].map(media)
     out[f"valor_por_t_reais_de_{base}"] = out["valor_por_t_reais_nominal"] * media[base] / out["ipca_media_anual"]
-    gravar(out, "arroz-producao_ibge-pam5457_1974-2025_anual.csv", [e, ei],
+    gravar(out, "arroz-producao_ibge-pam5457_1974-2025_anual.csv", [e, ei, er],
            "IBGE — Produção Agrícola Municipal (SIDRA 5457), arroz em casca; IBGE — IPCA (SIDRA 1737)",
            f"valor por tonelada = valor da produção / quantidade, só de {ANO_REAL} em diante (moeda: real); "
            f"deflacionado pela média anual do número-índice do IPCA, base {base}",
-           ano_base_deflator=base, aviso_moeda="antes de 1995 o valor da produção está em moedas extintas e não é comparável")
+           ano_base_deflator=base, aviso_moeda="antes de 1995 o valor da produção está em moedas extintas e não é comparável",
+           rendimento=("rendimento_medio_kg_ha_ibge = variável 112 da SIDRA 5457 (kg/ha), valor publicado pelo IBGE, copiado sem cálculo "
+                       "(rodada A60); não é produção / área colhida"))
 
 
 def rais():
@@ -193,8 +212,11 @@ def cotas_sgb():
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--codigo-ibge", default="4322400")
-    ap.parse_args()
+    ap.add_argument("--so", nargs="*", help="só estes produtos (nomes das funções, ex.: vab arroz)")
+    a = ap.parse_args()
     for f in (vab, arroz, rais, cadunico, rendimento, sim, sih, sinan, anatel, queimadas, cotas_sgb):
+        if a.so and f.__name__ not in a.so:
+            continue
         f()
 
 

@@ -22,14 +22,20 @@ Regras:
   - dias acima de 650, 750 e 850 cm: valor do dia > cota;
   - mínima anual: menor valor do dia;
   - cobertura = dias com valor / dias do ano. 2026 é ano parcial.
-Tendência: Mann-Kendall + Sen (scripts/utils/tendencia.py), para 1940-2026 e
-1991-2026; sensibilidade sem os anos com cobertura < 80% e sem 2026.
+Tendência: Mann-Kendall + Sen (scripts/utils/tendencia.py). Lote 92 (decisão do
+responsável): os TESTES rodam só sobre os anos completos (cobertura >= 80 % e
+fora o ano em curso), no período longo (desde o primeiro ano completo, 1942) e
+no recente (desde 1991), regra em scripts/utils/periodo_livro.py
+(regua_janela). O ano em curso continua no produto anual, para desenho. O
+cenário com as pontas (1940, 1949 e o ano em curso dentro) fica só como
+sensibilidade, fora do livro.
 
 Este produto fica em data/processed (fora do git e fora dos painéis).
 Nenhum número da cheia em curso vai para produto publicado.
 
 Uso:
     python scripts/processamento/rio_tendencia_regua.py [--estacao 77150000]
+    python scripts/processamento/rio_tendencia_regua.py --so-tendencia   # só os testes, sobre o anual já gravado
 """
 
 import argparse
@@ -45,14 +51,15 @@ import pandas as pd
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.append(str(RAIZ / "scripts" / "utils"))
 from tendencia import mann_kendall_sen  # noqa: E402
+from periodo_livro import regua_janela  # noqa: E402
 
 RAW = RAIZ / "data" / "raw"
-SAIDA = RAIZ / "data" / "processed" / "rio_tendencia-regua_1940-2026_anual.csv"
+PROC = RAIZ / "data" / "processed"
+ANUAL = PROC / "rio_regua_1940-2026_anual.csv"  # dados de 1940 ao ano em curso (nome mantido: é o período do registro)
 COTAS = (650, 750, 850)
 ANO_BRUTO = 2015  # decisão do projeto: 2015 com leituras brutas
 COBERTURA_MIN = 0.80
 DESVIO_MAX_TELEMETRIA = 100.0
-PERIODOS = {"1940-2026": (1940, 2026), "1991-2026": (1991, 2026)}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("rio_tendencia_regua")
@@ -124,7 +131,11 @@ def anual(d: pd.DataFrame) -> pd.DataFrame:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--estacao", default="77150000")
+    ap.add_argument("--so-tendencia", action="store_true", help="só os testes, sobre o anual já gravado (lote 92)")
     a = ap.parse_args()
+    if a.so_tendencia:
+        so_tendencia(a.estacao)
+        return
     h, arq_serie = serie_historica(a.estacao)
     d = diario(h)
     fim_serie = d.index.max()
@@ -134,24 +145,38 @@ def main() -> None:
     ano_corrente = int(d.index.max()[:4])
     an.loc[ano_corrente, "ano_parcial_ou_lacuna"] = True
 
-    variaveis = ["maxima_cm", "minima_cm"] + [f"dias_acima_{c}" for c in COTAS]
-    linhas, tend = [], {}
-    for nome, (i, f) in PERIODOS.items():
-        sub = an.loc[i:f]
-        for cenario, s in {"todos_os_anos": sub,
-                           "sem_lacuna_e_sem_ano_corrente": sub[~sub["ano_parcial_ou_lacuna"]]}.items():
-            for v in variaveis:
-                r = mann_kendall_sen(s[v])
-                tend[f"{nome}|{cenario}|{v}"] = r
-                linhas.append({"periodo": nome, "cenario": cenario, "variavel": v, **r})
-    tab = pd.DataFrame(linhas)
-    an.to_csv(SAIDA.with_name("rio_regua_1940-2026_anual.csv"))
-    tab.to_csv(SAIDA, index=False)
+    an.to_csv(ANUAL)
+    gravar_tendencias(an, {"fonte": f"ANA — estação {a.estacao}: série histórica diária (HidroSerieHistorica) e telemetria de 15 min",
+                           "entrada_serie": str(arq_serie.relative_to(RAIZ)), "fim_serie_historica": fim_serie,
+                           "telemetria_ate": ultima_tel, "telemetria_leituras_descartadas": descartadas,
+                           "ultimo_dia_da_serie": d.index.max()})
 
-    SAIDA.with_suffix(".json").write_text(json.dumps({
-        "fonte": f"ANA — estação {a.estacao}: série histórica diária (HidroSerieHistorica) e telemetria de 15 min",
-        "entrada_serie": str(arq_serie.relative_to(RAIZ)), "fim_serie_historica": fim_serie,
-        "telemetria_ate": ultima_tel, "telemetria_leituras_descartadas": descartadas,
+
+def gravar_tendencias(an: pd.DataFrame, origem: dict) -> Path:
+    """Testes da régua (lote 92): cenário principal só com os anos completos; o com pontas fica como sensibilidade."""
+    jan = regua_janela(an)
+    ini, fim = jan["janela_longa"]
+    r0 = jan["janela_recente"][0]
+    ano_corrente = jan["ano_em_curso"]
+    saida = PROC / f"rio_tendencia-regua_{ini}-{fim}_anual.csv"
+    variaveis = ["maxima_cm", "minima_cm"] + [f"dias_acima_{c}" for c in COTAS]
+    completos = an.loc[jan["anos_completos"]]
+    cenarios = {
+        # principal (livro): só anos completos
+        "anos_completos": {f"{ini}-{fim}": completos.loc[ini:fim], f"{r0}-{fim}": completos.loc[r0:fim]},
+        # sensibilidade (fora do livro): todos os anos com valor, até o ano em curso (era o principal até o lote 91)
+        "sensibilidade_com_pontas": {f"{int(an.index.min())}-{ano_corrente}": an,
+                                     f"{r0}-{ano_corrente}": an.loc[r0:ano_corrente]},
+    }
+    linhas = []
+    for cenario, pers in cenarios.items():
+        for nome, s in pers.items():
+            for v in variaveis:
+                linhas.append({"periodo": nome, "cenario": cenario, "variavel": v, **mann_kendall_sen(s[v])})
+    tab = pd.DataFrame(linhas)
+    tab.to_csv(saida, index=False)
+    saida.with_suffix(".json").write_text(json.dumps({
+        **origem,
         "data_processamento_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "regras": {
             "maxima_anual": "maior leitura das 7h/17h (série) ou de 15 min (telemetria, só depois do fim da série); "
@@ -160,20 +185,67 @@ def main() -> None:
             "2015": "decisão do projeto: só dado bruto (leituras e média bruta); máxima 1.143 cm, e não 1.328 cm",
             "dias_acima": f"valor do dia > {COTAS} cm", "minima_anual": "menor valor do dia",
             "telemetria_filtro": f"descartada leitura a mais de {DESVIO_MAX_TELEMETRIA:g} cm da mediana do dia",
-            "cenario_sem_lacuna": f"exclui anos com cobertura < {COBERTURA_MIN:.0%} e o ano corrente ({ano_corrente}, parcial)",
+            "cenario_anos_completos": f"PRINCIPAL (lote 92): exclui anos com cobertura < {COBERTURA_MIN:.0%} e o ano em "
+                                      f"curso ({ano_corrente}); {jan['n_anos_completos']} anos completos em {ini}-{fim}",
+            "cenario_sensibilidade_com_pontas": "todos os anos com valor, até o ano em curso; só sensibilidade, fora do livro",
             "tendencia": "Mann-Kendall com correção de empates (sem correção de autocorrelação) e declividade "
                          "de Sen com IC 95%; unidades por 10 anos",
         },
         "anos_parcial_ou_lacuna": [int(x) for x in an.index[an["ano_parcial_ou_lacuna"]]],
+        "janela_de_teste": {
+            "regra": jan["regra"], "decisao": "responsável, lote 92",
+            "periodo_longo": f"{ini}-{fim}", "periodo_recente": f"{r0}-{fim}",
+            "n_anos_completos": jan["n_anos_completos"],
+            "primeiro_ano_com_registro": jan["primeiro_ano_com_registro"],
+            "fora_por_cobertura_pct": jan["fora_por_cobertura"], "sem_registro": jan["sem_registro"],
+            "ano_em_curso": ano_corrente, "cobertura_ano_em_curso_pct": jan["cobertura_ano_em_curso_pct"],
+            "ano_em_curso_no_desenho": f"{ano_corrente} aparece nas figuras (marcador ou barra vazada, com chamada) e fica fora do teste",
+        },
+        "substitui": "rio_tendencia-regua_1940-2026_anual (até o lote 91; principal era 'todos_os_anos', 1940-2026), "
+                     "guardado em data/processed/_substituidos/",
         "anual": "rio_regua_1940-2026_anual.csv (máxima, mínima, dias acima, cobertura por ano)",
         "aviso": "produto de trabalho, não publicado; inclui o ano da cheia em curso (2026)",
         "script": "scripts/processamento/rio_tendencia_regua.py",
     }, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-    logger.info("Gravado %s", SAIDA.relative_to(RAIZ))
+    logger.info("Gravado %s", saida.relative_to(RAIZ))
     cols = ["periodo", "cenario", "variavel", "n_anos", "mk_z", "mk_p", "sen_por_10_anos",
             "sen_ic95_inf_por_10_anos", "sen_ic95_sup_por_10_anos"]
     print(tab[cols].to_string())
-    print(an.loc[[2014, 2015, 2016, 2024, 2025, 2026]].to_string())
+    return saida
+
+
+def ultimo_dia_conferido(estacao: str) -> str:
+    """Lote 93: último dia com valor na série diária (base do rótulo "até dd/mm/aaaa" das figuras). Lê data/raw sem
+    gravar nada e aborta se o anual refeito não for idêntico ao gravado (aí é preciso rodar o script completo)."""
+    import io
+    h, _arq = serie_historica(estacao)
+    d = diario(h)
+    tel, _n, _u = telemetria(estacao, d.index.max())
+    d = pd.concat([d, tel]).sort_index()
+    an = anual(d)
+    an.loc[int(d.index.max()[:4]), "ano_parcial_ou_lacuna"] = True
+    buf = io.StringIO()
+    an.to_csv(buf)
+    if buf.getvalue() != ANUAL.read_text(encoding="utf-8"):
+        raise RuntimeError("o anual refeito dos brutos difere do gravado: rodar sem --so-tendencia")
+    return d.index.max()
+
+
+def so_tendencia(estacao: str = "77150000") -> Path:
+    """Lote 92: refaz só os testes sobre o anual já gravado (o anual não muda). Lote 93: grava também o último dia
+    da série, conferido contra os brutos."""
+    an = pd.read_csv(ANUAL).set_index("ano")
+    an["ano_parcial_ou_lacuna"] = an["ano_parcial_ou_lacuna"].astype(str).str.lower() == "true"
+    antigo = sorted(PROC.glob("rio_tendencia-regua_*_anual.json"))
+    origem = {}
+    if antigo:
+        m = json.loads(antigo[-1].read_text(encoding="utf-8"))
+        origem = {k: m[k] for k in ("fonte", "entrada_serie", "fim_serie_historica", "telemetria_ate",
+                                    "telemetria_leituras_descartadas") if k in m}
+    origem["anual_lido_de"] = str(ANUAL.relative_to(RAIZ))
+    origem["anual_nao_refeito"] = "--so-tendencia: o anual não foi recalculado; os testes usam o anual já gravado"
+    origem["ultimo_dia_da_serie"] = ultimo_dia_conferido(estacao)
+    return gravar_tendencias(an, origem)
 
 
 if __name__ == "__main__":

@@ -41,6 +41,8 @@ import pandas as pd
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "scripts" / "processamento"))
+sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 import dinamica_populacional_comum as c  # noqa: E402
 
 CRS, CRS_CNEFE = "EPSG:31981", "EPSG:4674"
@@ -78,9 +80,9 @@ DECISAO_LIVRO = {
 
 def meta(caminho: Path, **kw) -> None:
     m = {"produto": caminho.name, "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"), "crs": CRS,
-         "script": SCRIPT, "status": "pendente de conferência", "ligado_ao_portal": False,
+         "script": SCRIPT, "status": conferencia.STATUS_PENDENTE, "ligado_ao_portal": False,
          "fora_do_git": "data/processed/ é ignorado; não publicar", **kw}
-    caminho.with_suffix(".json").write_text(json.dumps(m, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    conferencia.registrar_meta(caminho, m, destino_json=caminho.with_suffix(".json"))
 
 
 def dentro_de(pts: gpd.GeoDataFrame, pol: gpd.GeoDataFrame, campo: str) -> pd.Series:

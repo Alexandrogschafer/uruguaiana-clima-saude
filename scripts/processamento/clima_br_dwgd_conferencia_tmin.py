@@ -4,13 +4,13 @@ Conferência da Tmin do BR-DWGD e comparação da grade com as normais do INMET
 alterado e nenhum ano é removido da série principal.
 
 Parte A
-  A1/A2  anomalia mensal de Tmin e Tmax (1961-2025, 780 meses, pixel urbano e
+  A1/A2  anomalia mensal de Tmin e Tmax (1961-2024, 768 meses, pixel urbano e
          média municipal) contra a média do mesmo mês na climatologia
-         1961-2025, em °C e em desvios padrão do mês (desvio padrão amostral,
+         1961-2024, em °C e em desvios padrão do mês (desvio padrão amostral,
          ddof=1); limiar de listagem |desvio| > 3 °C
   A3     contagens, meses de 1986-1987 e blocos de meses consecutivos
   A4     Mann-Kendall (empates) + Sen (IC 95 %) para Tmin e média simples de
-         Tmax e Tmin, janelas 1961-2025 e 1991-2025, em três versões: série
+         Tmax e Tmin, janelas 1961-2024 e 1991-2024, em três versões: série
          completa, sem 1986 e 1987, sem 1986 (teste de sensibilidade apenas)
 
 Parte B
@@ -19,6 +19,9 @@ Parte B
   normal da estação 83927 e a diferença grade − normal.
   Ressalva: a 83927 é provavelmente entrada da grade nesses períodos (coluna
   739 do Tmax.npz, rodada A15b): comparação de consistência, não validação.
+
+Regra do período (lote 91, scripts/utils/periodo_livro.py): anomalias, climatologia de
+referência e testes terminam em 2024; 2025 fica fora (célula sem estação de entrada).
 
 Uso:
     python scripts/processamento/clima_br_dwgd_conferencia_tmin.py
@@ -38,6 +41,7 @@ import pandas as pd
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "scripts" / "utils"))
 from tendencia import mann_kendall_sen  # noqa: E402
+from periodo_livro import FIM_TESTE, INICIO_LONGO, INICIO_RECENTE, REGRA  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("clima_br_dwgd_conferencia_tmin")
@@ -98,7 +102,7 @@ def parte_a1_a3(d: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
             media, dp = g.transform("mean"), g.transform("std")
             for (_, r), mu, s in zip(d.iterrows(), media, dp):
                 linhas.append({"variavel": var, "recorte": rc, "ano": r["ano"], "mes_num": r["m"], "mes": MESES[r["m"] - 1],
-                               "valor_c": round(r[col], 2), "media_mes_1961_2025_c": round(mu, 2), "dp_mes_c": round(s, 3),
+                               "valor_c": round(r[col], 2), f"media_mes_{INICIO_LONGO}_{FIM_TESTE}_c": round(mu, 2), "dp_mes_c": round(s, 3),
                                "desvio_c": round(r[col] - mu, 2), "desvio_dp": round((r[col] - mu) / s, 2)})
     a = pd.DataFrame(linhas)
     a["acima_limiar"] = a["desvio_c"].abs() > LIMIAR_C
@@ -125,7 +129,7 @@ def parte_a4(an: pd.DataFrame) -> pd.DataFrame:
     linhas = []
     for rc in RECORTES:
         for var in ("tmin_media", "tmed_simples"):
-            for ini, fim in ((1961, 2025), (1991, 2025)):
+            for ini, fim in ((INICIO_LONGO, FIM_TESTE), (INICIO_RECENTE, FIM_TESTE)):
                 for nome, fora in versoes.items():
                     y = s.loc[ini:fim, f"{var}_{rc}"].drop(index=fora, errors="ignore")
                     t = mann_kendall_sen(y)
@@ -190,17 +194,19 @@ def main() -> None:
     base = {"fonte": meta_dwgd["fonte"], "licenca": meta_dwgd["licenca"], "doi_artigo": meta_dwgd["doi_artigo"],
             "codigo_ibge": meta_dwgd["codigo_ibge"], "rodada": "A70"}
 
-    a, res_a = parte_a1_a3(d)
-    gravar(a, "clima_br-dwgd-anomalias-temperatura_1961-2025_mensal", {
-        **base, "entrada": "data/processed/clima_br-dwgd_1961-2025_mensal.csv",
-        "transformacao": "desvio de cada mês em relação à média do mesmo mês do calendário em 1961-2025 (°C) e em "
+    a, res_a = parte_a1_a3(d[d["ano"] <= FIM_TESTE].reset_index(drop=True))
+    gravar(a, f"clima_br-dwgd-anomalias-temperatura_{INICIO_LONGO}-{FIM_TESTE}_mensal", {
+        **base, "entrada": "data/processed/clima_br-dwgd_1961-2025_mensal.csv", "periodo": [INICIO_LONGO, FIM_TESTE],
+        "regra_periodo": REGRA, "substitui": "clima_br-dwgd-anomalias-temperatura_1961-2025_mensal (lote 91)",
+        "transformacao": f"desvio de cada mês em relação à média do mesmo mês do calendário em {INICIO_LONGO}-{FIM_TESTE} (°C) e em "
                          "desvios padrão amostrais do mesmo mês (ddof=1); acima_limiar = |desvio_c| > 3 °C",
         "limiar_c": LIMIAR_C, "resumo": res_a,
         "ressalva": "varredura apenas: nenhum mês foi corrigido, removido ou classificado como erro; o produto da A69 não muda"})
 
     t = parte_a4(an)
-    gravar(t, "clima_br-dwgd-tendencia-sensibilidade-tmin_1961-2025_anual", {
+    gravar(t, f"clima_br-dwgd-tendencia-sensibilidade-tmin_{INICIO_LONGO}-{FIM_TESTE}_anual", {
         **base, "entrada": "data/processed/clima_br-dwgd_1961-2025_anual.csv",
+        "regra_periodo": REGRA, "substitui": "clima_br-dwgd-tendencia-sensibilidade-tmin_1961-2025_anual (lote 91)",
         "metodo": RESSALVA_MK, "ressalva_tmed_simples": RESSALVA_TMED,
         "versoes": {"completa": "série inteira (igual à A69)", "sem_1986_1987": "sem os anos 1986 e 1987",
                     "sem_1986": "sem o ano 1986"},

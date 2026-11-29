@@ -22,6 +22,7 @@ import pandas as pd
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "utils"))
 from recorte_municipio import CRS_PADRAO, carregar_area_estudo  # noqa: E402,F401
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ FIGURAS = DOCS / "figuras"
 MAPAS = DOCS / "mapas"
 CAMADAS = RAIZ / "data" / "processed" / "dinamica_populacional"
 
-STATUS_CONFERENCIA = "pendente de conferência"
+STATUS_CONFERENCIA = conferencia.STATUS_PENDENTE
 
 
 def garantir_pastas() -> None:
@@ -49,16 +50,26 @@ def garantir_pastas() -> None:
         p.mkdir(parents=True, exist_ok=True)
 
 
+def campos_meta(caminho_produto: Path, **campos) -> dict:
+    return {"produto": caminho_produto.name, "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"), **campos}
+
+
 def gravar_meta(caminho_produto: Path, **campos) -> Path:
-    """Grava o .json irmão (mesmo nome, extensão .json) com fonte e transformação."""
-    meta = {
-        "produto": caminho_produto.name,
-        "data_processamento": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        **campos,
-    }
+    """Grava o .json irmão (mesmo nome, extensão .json) com fonte e transformação.
+
+    Produto já escrito no lugar: passa por conferencia.registrar_meta, que mantém a conferência se o
+    produto saiu idêntico e a invalida (com aviso) se mudou. Para produto que pode estar congelado,
+    usar gravar_produto_meta, que escreve num temporário antes de decidir.
+    """
     destino = caminho_produto.with_suffix(".json")
-    destino.write_text(json.dumps(meta, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    conferencia.registrar_meta(caminho_produto, campos_meta(caminho_produto, **campos), destino_json=destino)
     return destino
+
+
+def gravar_produto_meta(caminho_produto: Path, escrever, **campos) -> str:
+    """escrever(caminho_temporario) escreve o produto; conferencia.gravar_produto decide e grava o .json."""
+    return conferencia.gravar_produto(caminho_produto, escrever, campos_meta(caminho_produto, **campos),
+                                      destino_json=caminho_produto.with_suffix(".json"))
 
 
 def para_numero(s: pd.Series) -> pd.Series:

@@ -17,10 +17,14 @@ esta contagem das unidades ESF/UBS.
 """
 
 import json
+import sys
 
 import geopandas as gpd
 
 from common import DIR_GEOPORTAL, RAIZ_PROJETO, logger
+
+sys.path.append(str(RAIZ_PROJETO / "scripts" / "utils"))
+import conferencia  # noqa: E402  (lote 102: o produto é o próprio .json; regerar não apaga conferência)
 
 CRS_PADRAO = "EPSG:31981"
 CAMINHO_COTAS = RAIZ_PROJETO / "data" / "raw" / "vetor" / "cotas-inundacao_sgb_atual_vetorial.gpkg"
@@ -63,13 +67,13 @@ def main() -> None:
             "credito_unidades": ("CNES (Ministério da Saúde), revisado e corrigido pela equipe do projeto com informações "
                                  "dos profissionais de saúde do município — versão 4, 2026"),
         },
-        "status": "pendente de conferência",
+        "status": conferencia.STATUS_PENDENTE,
         "cotas_disponiveis_cm": lista_cotas,
         "por_cota": por_cota,
     }
 
     CAMINHO_SAIDA.parent.mkdir(parents=True, exist_ok=True)
-    CAMINHO_SAIDA.write_text(json.dumps(saida, ensure_ascii=False, indent=2), encoding="utf-8")
+    conferencia.gravar_json_produto(CAMINHO_SAIDA, saida)
     logger.info("gerado: %s (%d cotas)", CAMINHO_SAIDA.relative_to(RAIZ_PROJETO), len(por_cota))
 
 

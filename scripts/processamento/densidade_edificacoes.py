@@ -45,6 +45,7 @@ import shapely
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.append(str(RAIZ / "scripts" / "utils"))
+import conferencia  # noqa: E402  (lote 102: o .json não apaga a conferência do responsável)
 from recorte_municipio import CRS_PADRAO, carregar_area_estudo  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -173,7 +174,7 @@ def gravar_portal(saida: gpd.GeoDataFrame, res: dict, codigo_ibge: str) -> float
         "supressao": texto_supressao(res["limiares"]), "limiares": res["limiares"],
         "quintis_densidade_ed_ha": res["densidade_ed_ha"]["quintis"], "tamanho_mb": round(mb, 3),
     }
-    PORTAL.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    conferencia.registrar_meta(PORTAL, meta, destino_json=PORTAL.with_suffix(".json"))
     return mb
 
 
@@ -213,7 +214,7 @@ def main() -> None:
             "privacidade": "nenhum ponto, centroide ou polígono de edificação na saída; só o quadrado da célula e agregados",
             "uso": "portal (camada provisória, desligada por padrão) e acervo; aguarda conferência no mapa pelo responsável",
             "tamanho_mb": round(SAIDA.stat().st_size / 1e6, 2), "resumo": res}
-    SAIDA.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    conferencia.registrar_meta(SAIDA, meta, destino_json=SAIDA.with_suffix(".json"))
     print(json.dumps(res, ensure_ascii=False, indent=1, default=str))
 
 
