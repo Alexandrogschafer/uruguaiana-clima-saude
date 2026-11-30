@@ -38,3 +38,12 @@ A coluna `titulo_confere` diz se o título ou os autores aparecem nas duas prime
 ## Bloqueios
 
 Nada de contornar bloqueio. Site que recusa é registrado como "recusado pelo site" e o download segue. Sem espelhos, sem caches, sem sites de cópia não autorizada: esses documentos são baixados à mão pelo responsável e entram depois por `--copias-locais`.
+
+## Parte V: instâncias, atos e eventos no rio
+
+Lista própria, com roteiro próprio, porque este roteiro consulta o robots.txt antes de cada servidor e respeita o Crawl-delay: `lista_parte_v.csv` (entrada), `manifesto_parte_v.csv` (resultado) e `scripts/download/documentos_parte_v_instancias.py`. Os arquivos ficam em `data/raw/documentos/parte-v/`, fora do git. A coluna `guardar` = "não" só registra o endereço: documento que o site barra (robots.txt) ou que já está no acervo.
+
+```bash
+python scripts/download/documentos_parte_v_instancias.py                  # só o que falta
+python scripts/download/documentos_parte_v_instancias.py --so PV02 --tempo-limite 180
+```
