@@ -321,7 +321,7 @@ def regra_k(prods) -> list[str]:
     return falhas
 
 
-ATIVOS_ESPERA_CHEIA = {"IN09", "IN10", "IN11", "IN12", "IN15", "SA09", "SA11", "SA12", "SA13", "SA15", "SA16"}
+ATIVOS_ESPERA_CHEIA = {"IN09", "IN10", "IN11", "IN12", "IN15", "SA09", "SA12", "SA13", "SA15", "SA16"}
 TERMOS_PESSOAS = ("pessoa", "populac", "domicil", "endereco", "endereço", "morador", "expost", "habitante", "cnefe")
 TERMOS_EVENTO = ("pico", "duracao", "duração", "posicao", "posição")
 

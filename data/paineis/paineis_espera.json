@@ -10,62 +10,27 @@
   {
    "id": "TB20",
    "nome": "Plano Diretor: areas-verdes-e-patrimonio",
-   "motivo": "bloqueada"
-  },
-  {
-   "id": "TB21",
-   "nome": "Plano Diretor: base-urbana",
-   "motivo": "bloqueada"
-  },
-  {
-   "id": "TB22",
-   "nome": "Plano Diretor: curvas-nivel",
-   "motivo": "bloqueada"
-  },
-  {
-   "id": "TB23",
-   "nome": "Plano Diretor: equipamentos-de-mobilidade",
-   "motivo": "bloqueada"
+   "motivo": "depende de conferência no QGIS"
   },
   {
    "id": "TB24",
    "nome": "Plano Diretor: hidrografia",
-   "motivo": "bloqueada"
+   "motivo": "depende de conferência no QGIS"
   },
   {
    "id": "TB25",
    "nome": "Plano Diretor: industrias-do-arroz-e-transportadoras",
-   "motivo": "bloqueada"
-  },
-  {
-   "id": "TB26",
-   "nome": "Plano Diretor: linhas-de-cheia",
-   "motivo": "bloqueada"
-  },
-  {
-   "id": "TB27",
-   "nome": "Plano Diretor: mdt",
-   "motivo": "bloqueada"
-  },
-  {
-   "id": "TB28",
-   "nome": "Plano Diretor: ocupacao-urbana",
-   "motivo": "bloqueada"
+   "motivo": "depende de conferência no QGIS"
   },
   {
    "id": "TB29",
    "nome": "Plano Diretor: sistema-viario",
-   "motivo": "bloqueada"
+   "motivo": "depende de conferência no QGIS"
   },
   {
    "id": "TB30",
    "nome": "Plano Diretor: toponimia",
-   "motivo": "bloqueada"
-  },
-  {
-   "id": "TB31",
-   "nome": "Plano Diretor: zoneamento",
-   "motivo": "bloqueada"
+   "motivo": "depende de conferência no QGIS"
   },
   {
    "id": "PD03",
@@ -136,11 +101,6 @@
    "id": "SA10",
    "nome": "endereços com classe de acesso",
    "motivo": "bloqueada"
-  },
-  {
-   "id": "SA11",
-   "nome": "trechos interrompidos",
-   "motivo": "depende de conferência no QGIS"
   },
   {
    "id": "SA12",

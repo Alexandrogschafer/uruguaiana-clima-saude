@@ -1210,7 +1210,7 @@ async function testesExtrasCheia(browser, base, prod) {
       eixoTituloMax: (document.querySelector("#chart-maximas svg text.axis-title") || {}).textContent,
       pico: /\bpico\b/i.test(document.body.innerText), avisosEvento: [...document.querySelectorAll(".aviso-evento_em_curso")].map((e) => e.textContent) }));
     const semNumero = (s) => !/\d/.test(s.replace(/\b[A-Z]{2}\d{2}\b/g, ""));
-    const idsM = ["IN09", "IN10", "IN11"], idsA = ["SA09", "SA11", "SA12", "SA13", "SA15"];
+    const idsM = ["IN09", "IN10", "IN11"], idsA = ["SA09", "SA12", "SA13", "SA15"];
     res.push({ nome: "caixas \"em conferência\" com os ids em espera e sem nenhum número", ok: idsM.every((i) => r.moradores.includes(i)) && idsA.every((i) => r.acesso.includes(i)) && semNumero(r.moradores) && semNumero(r.acesso), detalhe: `${r.moradores} | ${r.acesso}` });
     const esp = espera.ativos.map((a) => `${a.id} ${a.nome} — ${a.motivo}`);
     res.push({ nome: `lista "o que falta conferir" igual a paineis_espera.json (${esp.length} itens, id, nome e motivo)`, ok: JSON.stringify(r.espera) === JSON.stringify(esp), detalhe: JSON.stringify(r.espera.slice(0, 3)) });

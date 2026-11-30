@@ -148,7 +148,7 @@ const IDS = {maximas: 'rio_ana-77150000_maximas-anuais',
 const BLOCOS = {maximas: 'chart-maximas', cotas: 'tabelaCotas', unidades: 'tabelaUnidades', setor: 'tabelaSetores', bater: 'tabelaBater', rio: 'chart-nivel'};
 // ids em espera por caixa (o nome e o motivo vêm de paineis_espera.json)
 const ESPERA_MORADORES = ['IN09', 'IN10', 'IN11'];
-const ESPERA_ACESSO = ['SA09', 'SA11', 'SA12', 'SA13', 'SA15'];
+const ESPERA_ACESSO = ['SA09', 'SA12', 'SA13', 'SA15'];
 const dec1 = v => v.toLocaleString('pt-BR', {minimumFractionDigits: 1, maximumFractionDigits: 1});
 /* tempo de retorno nas frases: se camada e documento do SGB diferem menos que dif_tr_cerca_anos (do JSON),
    "cerca de N anos"; senão, o da camada com uma casa. A tabela mostra sempre os dois valores. */
@@ -255,7 +255,7 @@ async function iniciar(){
   };
   if(espera){
     caixa('espera-moradores', ESPERA_MORADORES, 'Quantas pessoas e domicílios ficam dentro de cada mancha, por bairro e por perfil.');
-    caixa('espera-acesso', ESPERA_ACESSO, 'Que unidades perdem acesso pelas ruas em cada cota, e trechos interrompidos.');
+    caixa('espera-acesso', ESPERA_ACESSO, 'Que unidades perdem acesso pelas ruas em cada cota, e trechos críticos.');
     setText('resumo-espera', `Ver os ${fmtInt(espera.ativos.length)} itens em espera`);
     setText('nota-espera', 'Dados que existem no projeto mas ainda não podem ir às telas: dependem de conferência ou têm uso bloqueado.');
     const ul = document.getElementById('lista-espera');
