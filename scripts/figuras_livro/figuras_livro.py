@@ -86,6 +86,7 @@ def por_que_temp() -> str:
 
 import mapas_livro as M  # noqa: E402
 import figuras_lote83 as L83  # noqa: E402  (lote 83: 4.2, 8.1, 8.3, 8.4, 10.1, 10.2, 11.1–11.3, 12.1–12.3)
+import parte_v as PV  # noqa: E402  (lote 141: Parte V, 13.1 e 14.1)
 
 RAIZ = E.RAIZ
 P = RAIZ / "data" / "processed"
@@ -1584,6 +1585,9 @@ FIGURAS = [
     # passou de 12.3 para 12.2 (L83.fig_12_2 continua no módulo, fora do registro)
     ("fig_12-1_tendencias-intervalos", "12", "12.1", L83.fig_12_1),
     ("fig_12-2_adaptabrasil-setores", "12", "12.2", L83.fig_12_3),
+    # lote 141: Parte V (13 = A bacia que não para na fronteira; 14 = As duas cidades), conferidas no mapa em 2026-12-01
+    ("fig_13-1_bacia-uruguai-tres-paises", "13", "13.1", PV.fig_13_1),
+    ("fig_14-1_duas-cidades", "14", "14.1", PV.fig_14_1),
 ]
 
 
@@ -1606,7 +1610,13 @@ TITULOS = {
     "9.4": "água por satélite × nível da régua", "10.1": "SPI-12 e atos de estiagem", "10.2": "arroz: área plantada, colhida e rendimento",
     "10.3": "maior sequência de dias secos", "11.1": "dias com máxima ≥ 32 e ≥ 35 °C", "11.2": "calor de superfície, quatro painéis",
     "11.3": "focos de calor por ano", "12.1": "tendências do livro em intervalos", "12.2": "AdaptaBrasil: risco atual e projetado",
+    "13.1": "a bacia do rio Uruguai nos três países", "14.1": "as duas cidades",
 }
+
+
+def _sha256(p: Path) -> str:
+    import hashlib
+    return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
 def _script_de(fn) -> str:
@@ -1688,7 +1698,7 @@ def main() -> None:
         try:
             fig, meta = fn(a.saida)
             alt = fig.get_size_inches()[1] * 2.54
-            E.salvar(fig, a.saida, nome)
+            arqs = E.salvar(fig, a.saida, nome)
             linha = {"arquivo": f"{nome}.png; {nome}.pdf", "capitulo": cap, "item": item,
                      "titulo_curto": "", "script": _script_de(fn),
                      "altura_cm": f"{alt:.1f}".replace(".", ","),
@@ -1698,6 +1708,13 @@ def main() -> None:
             # rodada A45: .json irmão com o registro da figura. Lote 86: a função que não devolve `registro`
             # (anteriores à A45) recebe o registro padrão, montado do próprio retorno; toda figura gerada tem .json
             reg = meta.get("registro") or registro_padrao(nome, item, fn, linha, "registro padrão do roteiro (lote 86)")
+            if "conferencia" in reg:  # lote 141: figura conferida no mapa antes de gerar a final; congela com sha256
+                reg.update(arquivo=f"{nome}.png; {nome}.pdf", data_geracao=hoje, modo=linha["modo"],
+                           produto_origem=linha["produto_origem"], ativos_registro=linha["ativos_registro"],
+                           congelamento={"congelado": True, "congelado_em": hoje,
+                                         "sha256": {p.name: _sha256(p) for p in arqs}},
+                           origem_do_registro="registro do roteiro (parte_v.py, lote 141), com a conferência no mapa "
+                                              "e o sha256 dos arquivos gravados")
             (a.saida / f"{nome}.json").write_text(json.dumps(reg, ensure_ascii=False, indent=2), encoding="utf-8")
             linhas.append(linha)
             logger.info("ok %s", nome)

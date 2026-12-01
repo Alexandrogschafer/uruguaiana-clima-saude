@@ -104,14 +104,12 @@ def nucleos(frac: np.ndarray, extent, n=2):
     return saida
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--codigo-ibge", default="4322400")
-    ap.add_argument("--nome-cidade", default="Uruguaiana")
-    ap.add_argument("--nome-vizinha", default="Paso de los Libres")
-    ap.add_argument("--pais-vizinho", default="ARGENTINA")
-    a = ap.parse_args(argv)
-    cod = a.codigo_ibge
+def desenhar(cod: str = "4322400", nome_cidade: str = "Uruguaiana", nome_vizinha: str = "Paso de los Libres",
+             pais_vizinho: str = "ARGENTINA", rascunho: bool = True):
+    """Desenha a 14.1 e devolve (fig, meta). Lote 141: o rascunho e a figura final do livro
+    (scripts/figuras_livro/parte_v.py) saem desta mesma função; a final só não leva "Rascunho, lote 140." no rodapé."""
+    from types import SimpleNamespace
+    a = SimpleNamespace(nome_cidade=nome_cidade, nome_vizinha=nome_vizinha, pais_vizinho=pais_vizinho)
 
     mun = carregar_area_estudo().to_crs(CRS)
     if str(mun["codarea"].iloc[0]) != cod:
@@ -250,17 +248,16 @@ def main(argv=None) -> int:
     E.nota_crs(ax, pos=(0.99, 0.985))
     ax.texts[-1].set_va("top")
     E.rodape(fig, "Fonte: JRC/Comissão Europeia, GHSL GHS-BUILT-S R2023A (2018); SGB, manchas de inundação; "
-                  "IBGE, malha municipal;\nDNIT, SNV 202607A; © OpenStreetMap (ODbL); Natural Earth (encarte). "
-                  "Rascunho, lote 140.")
+                  "IBGE, malha municipal;\nDNIT, SNV 202607A; © OpenStreetMap (ODbL); Natural Earth (encarte)."
+                  + (" Rascunho, lote 140." if rascunho else ""))
 
-    saida = P / "rascunhos" / "fig_14-1_rascunho.png"
-    saida.parent.mkdir(parents=True, exist_ok=True)
     fora_limite = mancha.difference(M)
-    r = conferencia.gravar_produto(saida, lambda p: fig.savefig(p, format="png", dpi=E.DPI), {
+    meta = {
         "script": "scripts/figuras_livro/fig_14_1_duas_cidades_rascunho.py", "lote": "140",
         "figura": "14.1",
         "capitulo": "14 — As duas cidades (Parte V)",
-        "status": "rascunho; não congelar; fora da lista de figuras do livro",
+        "status": ("rascunho conferido no mapa pelo responsável em 01/12/2026; congelado em 01/12/2026 como "
+                   "fig_14-1_duas-cidades (PNG e PDF em 10_figuras_livro, figura 14.1); este arquivo é o rascunho, não o congelado"),  # lote 141
         "projecao": CRS, "codigo_ibge": cod, "sem_ponto_de_endereco": True,
         "tamanho_cm": [E.LARGURA_CM, 12.0], "dpi": E.DPI,
         "quadro_m": [round(v, 1) for v in (qx0, qy0, qx1, qy1)],
@@ -300,11 +297,24 @@ def main(argv=None) -> int:
         "fonte": ("JRC/Comissão Europeia, GHSL GHS-BUILT-S R2023A, época 2018, 10 m (CC BY 4.0); SGB, manchas de "
                   "inundação de Uruguaiana por cota; IBGE, malha municipal; DNIT, SNV 202607A; © colaboradores do "
                   "OpenStreetMap (ODbL); Natural Earth (encarte)"),
-    })
+        "_entradas": [arq_ghsl, arq_sgb, arq_agua, arq_mus, arq_dnit, V / "paises_natural-earth_v5_10m.gpkg"],
+    }
+    return fig, meta
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--codigo-ibge", default="4322400")
+    ap.add_argument("--nome-cidade", default="Uruguaiana")
+    ap.add_argument("--nome-vizinha", default="Paso de los Libres")
+    ap.add_argument("--pais-vizinho", default="ARGENTINA")
+    a = ap.parse_args(argv)
+    fig, meta = desenhar(a.codigo_ibge, a.nome_cidade, a.nome_vizinha, a.pais_vizinho, rascunho=True)
+    meta.pop("_entradas")
+    saida = P / "rascunhos" / "fig_14-1_rascunho.png"
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    r = conferencia.gravar_produto(saida, lambda p: fig.savefig(p, format="png", dpi=E.DPI), meta)
     print(saida, r)
-    print(json.dumps({"ponte_sobre_rio_m": round(ponte_m), "falta_m": round(falta_m),
-                      "mancha_alem_limite_km2": round(fora_limite.area / 1e6, 2),
-                      "nucleos": [(round(n[1] / 1e6, 2), bool(n[0])) for n in lado]}, ensure_ascii=False))
     return 0
 
 

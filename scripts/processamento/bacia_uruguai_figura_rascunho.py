@@ -102,7 +102,8 @@ def main(argv=None) -> int:
     saida.parent.mkdir(parents=True, exist_ok=True)
     r = conferencia.gravar_produto(saida, lambda p: fig.savefig(p, format="png", bbox_inches="tight"), {
         "script": "scripts/processamento/bacia_uruguai_figura_rascunho.py", "lote": "139",
-        "status": "rascunho para conferência no mapa; não congelar; fora da lista de figuras do livro",
+        "status": ("rascunho conferido no mapa pelo responsável em 01/12/2026; congelado em 01/12/2026 como "
+                   "fig_13-1_bacia-uruguai-tres-paises (PNG e PDF em 10_figuras_livro, figura 13.1); este arquivo é o rascunho, não o congelado"),  # lote 141
         "figura": "13.1",
         "nome_anterior": "fig_pv-1_rascunho (lote 139; renomeado no lote 140, numeração da Parte V decidida)",
         "projecao": CRS, "entrada": str(gp.relative_to(RAIZ)),
