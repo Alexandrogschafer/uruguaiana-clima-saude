@@ -42,6 +42,28 @@ CONFERENCIA = {"conferido_por_responsavel": True, "data_conferencia": DATA_CONFE
                                    "congelamento (lote 141)"}
 
 
+# lote 142: três ajustes de desenho pedidos depois do congelamento do lote 141 (só legenda e texto da projeção;
+# camadas, cores, extensão e números iguais). O sha256 congelado no lote 141 fica registrado no .json.
+AJUSTES_142 = {
+    "13.1": {"lote": "142", "data": "2026-12-01",
+             "mudancas": ["legenda: 'limites nacionais (Natural Earth 10 m)' passou a 'limites nacionais "
+                          "(Natural Earth 1:10 milhões)' (10 m lia-se como resolução de 10 metros)",
+                          "legenda: o símbolo dos limites nacionais passou de tracejado a linha contínua, como "
+                          "eles saem no mapa",
+                          "texto da projeção afastado da borda direita do quadro (encostava e era cortado), com "
+                          "halo branco por cima da costa"],
+             "sha256_lote141": {
+                 "fig_13-1_bacia-uruguai-tres-paises.png": "2e825346024f98364d09bde7cce2e9c0a0a31e02e65b6cc9c5873cefd5ea0d29",
+                 "fig_13-1_bacia-uruguai-tres-paises.pdf": "96af3a1f3e9b5f0f8cbf330aef8d6986f6590954a0837cb00acb3ea7347f807e"}},
+    "14.1": {"lote": "142", "data": "2026-12-01",
+             "mudancas": ["texto da projeção afastado da borda superior direita do quadro (encostava e era "
+                          "cortado), com halo branco por cima do rio e do limite"],
+             "sha256_lote141": {
+                 "fig_14-1_duas-cidades.png": "3fb4a3cabb0dea983fe44cc07a24b3042dfb09faef344db01cf66cd32271effc",
+                 "fig_14-1_duas-cidades.pdf": "57184538d1534e03d604411d79c637a7d1a87563b9a92ddf01294fc71a97846b"}},
+}
+
+
 def _rel(p: Path) -> str:
     return str(Path(p).resolve().relative_to(RAIZ))
 
@@ -106,15 +128,18 @@ def fig_13_1(saida, estacao: str = "77150000"):
            Patch(facecolor="#5b9bd5", edgecolor="#1f4e79",
                  label=f"a montante da régua {estacao} ({_br(m['area_km2'])} km², "
                        f"{_br(m['proporcao_da_bacia_pct'], 1)} %)"),
-           Line2D([], [], color="#4d4d4d", linestyle="--", label="limites nacionais (Natural Earth 10 m)"),
+           # lote 142: no mapa conferido os limites saem como linha cinza contínua (o tracejado não se vê na
+           # escala da figura); a legenda passa a mostrar o que o mapa mostra. "10 m" virou 1:10 milhões
+           Line2D([], [], color="#4d4d4d", lw=0.6, label="limites nacionais (Natural Earth 1:10 milhões)"),
            Line2D([], [], color="#c0392b", lw=1.0, label="município de Uruguaiana (IBGE, Censo 2022)"),
            Line2D([], [], marker="^", color="#c0392b", lw=0, label=f"estação fluviométrica {estacao} (ANA)")]
     ax.legend(handles=leg, loc="lower right", fontsize=E.TAM_TEXTO - 1.5, frameon=True, facecolor="white",
               edgecolor="none", framealpha=0.92).set_zorder(30)
     E.barra_escala(ax, 200, pos=(0.70, 0.19))  # sobre o oceano, acima da legenda: fora das linhas
     E.seta_norte(ax, pos=(0.95, 0.92))
-    ax.text(0.99, 0.985, "Albers equivalente da América do Sul (ESRI:102033)", transform=ax.transAxes, ha="right",
-            va="top", fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"], zorder=20)
+    # lote 142: afastado da borda direita (encostava no quadro e era cortado), com halo sobre a costa
+    ax.text(0.955, 0.972, "Albers equivalente da América do Sul (ESRI:102033)", transform=ax.transAxes, ha="right",
+            va="top", fontsize=E.TAM_TEXTO - 2.5, color=C["tinta2"], zorder=20, path_effects=_halo(2.0))
     E.rodape(fig, "Fonte: HydroSHEDS, HydroBASINS v1c (Lehner & Grill, 2013); Natural Earth 1:10m v5; "
                   "IBGE, malha do Censo 2022; ANA, estação 77150000.")
     registro = {
@@ -147,6 +172,7 @@ def fig_13_1(saida, estacao: str = "77150000"):
         "mudancas_em_relacao_ao_rascunho": "só o padrão do livro: 16 x 15 cm a 300 dpi, fonte dos painéis, sem título "
                                            "'RASCUNHO', fonte no rodapé, barra de escala e norte; camadas, cores, "
                                            "extensão e números da legenda iguais",
+        "ajustes_depois_da_conferencia": AJUSTES_142["13.1"],
         "sem_ponto_de_endereco": True,
     }
     return fig, {"produto": [gp, arq_med, arq_pa, arq_lo],
@@ -198,6 +224,7 @@ def fig_14_1(saida):
         "conferencia": CONFERENCIA,
         "rascunho_conferido": "data/processed/rascunhos/fig_14-1_rascunho.png (lote 140)",
         "mudancas_em_relacao_ao_rascunho": "só o rodapé: sai 'Rascunho, lote 140.'",
+        "ajustes_depois_da_conferencia": AJUSTES_142["14.1"],
         "sem_ponto_de_endereco": True,
     }
     return fig, {"produto": entradas, "fonte": registro["fonte_a_citar"],

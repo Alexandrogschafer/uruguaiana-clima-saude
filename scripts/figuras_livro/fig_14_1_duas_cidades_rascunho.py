@@ -56,6 +56,7 @@ G = RAIZ / "data" / "geoportal"
 P = RAIZ / "data" / "processed"
 C = E.CORES
 CRS = E.CRS_MAPA  # EPSG:31981
+POS_CRS_FINAL = (0.955, 0.972)  # canto superior direito, afastado da borda (lote 142)
 
 AGUA = "#bcd9e8"
 TERRA = "#f7f6f3"
@@ -245,8 +246,13 @@ def desenhar(cod: str = "4322400", nome_cidade: str = "Uruguaiana", nome_vizinha
                handlelength=2.4, labelspacing=0.9)
     E.barra_escala(ax, 2, pos=(0.50, 0.04))
     E.seta_norte(ax, pos=(0.96, 0.90))
-    E.nota_crs(ax, pos=(0.99, 0.985))
+    # lote 142: na final, o texto da projeção sai da borda do quadro (encostava e era cortado) e ganha
+    # halo branco por cima do rio e do limite; o rascunho conferido no lote 140 fica como estava
+    E.nota_crs(ax, pos=(0.99, 0.985) if rascunho else POS_CRS_FINAL)
     ax.texts[-1].set_va("top")
+    if not rascunho:
+        import matplotlib.patheffects as pe
+        ax.texts[-1].set_path_effects([pe.withStroke(linewidth=2.0, foreground="white")])
     E.rodape(fig, "Fonte: JRC/Comissão Europeia, GHSL GHS-BUILT-S R2023A (2018); SGB, manchas de inundação; "
                   "IBGE, malha municipal;\nDNIT, SNV 202607A; © OpenStreetMap (ODbL); Natural Earth (encarte)."
                   + (" Rascunho, lote 140." if rascunho else ""))
