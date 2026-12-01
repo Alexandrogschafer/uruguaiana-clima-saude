@@ -2,14 +2,14 @@
 Figura RASCUNHO da Parte V (lote 139): a bacia do rio Uruguai nos três países, com os
 limites nacionais, Uruguaiana marcada e a área a montante da régua 77150000 destacada.
 
-Nome provisório (fig_pv-1_rascunho.png): a numeração definitiva depende da posição dos
-capítulos da Parte V. Rascunho para conferência no mapa: não é congelado, não entra na
+Figura 13.1 (fig_13-1_rascunho.png; lote 140: numeração da Parte V decidida, 13 = "A bacia
+que não para na fronteira"; antes fig_pv-1_rascunho.png). Rascunho para conferência no mapa: não é congelado, não entra na
 lista de figuras do livro. Sem ponto de endereço: só o contorno do município (Censo 2022)
 e a estação fluviométrica.
 
 Entrada: data/processed/bacia_uruguai_tres_paises.gpkg (scripts/processamento/bacia_uruguai_tres_paises.py),
 Natural Earth (países e localidades) e a malha do Censo 2022.
-Saída:   data/processed/rascunhos/fig_pv-1_rascunho.png (+ .json com status de rascunho)
+Saída:   data/processed/rascunhos/fig_13-1_rascunho.png (+ .json com status de rascunho)
 
 Projeção do mapa: ESRI:102033 (Albers equivalente da América do Sul), a mesma das áreas.
 
@@ -98,12 +98,13 @@ def main(argv=None) -> int:
                          "Albers equivalente (ESRI:102033). Rascunho para conferência, lote 139.", fontsize=6,
             transform=ax.transAxes, va="top")
 
-    saida = P / "rascunhos" / "fig_pv-1_rascunho.png"
+    saida = P / "rascunhos" / "fig_13-1_rascunho.png"
     saida.parent.mkdir(parents=True, exist_ok=True)
     r = conferencia.gravar_produto(saida, lambda p: fig.savefig(p, format="png", bbox_inches="tight"), {
         "script": "scripts/processamento/bacia_uruguai_figura_rascunho.py", "lote": "139",
         "status": "rascunho para conferência no mapa; não congelar; fora da lista de figuras do livro",
-        "nome_provisorio": "fig_pv-1 (numeração depende da posição dos capítulos da Parte V)",
+        "figura": "13.1",
+        "nome_anterior": "fig_pv-1_rascunho (lote 139; renomeado no lote 140, numeração da Parte V decidida)",
         "projecao": CRS, "entrada": str(gp.relative_to(RAIZ)),
         "sem_ponto_de_endereco": True})
     print(saida, r)
