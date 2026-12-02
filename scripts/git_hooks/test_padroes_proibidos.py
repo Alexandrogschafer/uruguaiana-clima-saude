@@ -139,3 +139,48 @@ def test_duro_na_coluna_isenta_continua_barrando():
 def test_coluna_isenta_ausente_e_erro():
     with pytest.raises(ValueError):
         pp.texto_sem_colunas("id,titulo\n1,x\n", {"referencia"})
+
+
+# ---------------------------------------------------------------- regra g: identidade (lote 149)
+# e-mails falsos; o arquivo local verdadeiro nunca é lido aqui
+NOREPLY = "0000000+fulano@users.noreply." + "github.com"
+OUTRO = "fulano@exemplo." + "invalid"
+
+
+def _raiz_autor(tmp_path, conteudo=None):
+    raiz = _raiz_falsa(tmp_path)
+    if conteudo is not None:
+        (raiz / ".git" / pp.NOME_AUTOR).parent.mkdir(parents=True, exist_ok=True)
+        (raiz / ".git" / pp.NOME_AUTOR).write_text(conteudo, encoding="utf-8")
+    return raiz
+
+
+def test_autor_e_committer_certos_passam(tmp_path):
+    esperado = pp.carregar_autor_esperado(_raiz_autor(tmp_path, f"# c\n{NOREPLY}\n"))
+    assert pp.conferir_autor(esperado, NOREPLY, NOREPLY.upper()) == ([], [])
+
+
+def test_autor_errado_barra_sem_repetir_o_email(tmp_path):
+    esperado = pp.carregar_autor_esperado(_raiz_autor(tmp_path, NOREPLY + "\n"))
+    avisos, bloqueios = pp.conferir_autor(esperado, OUTRO, NOREPLY)
+    assert not avisos and len(bloqueios) == 1 and "autor" in bloqueios[0]
+    assert "fulano" not in bloqueios[0]
+
+
+def test_committer_errado_barra(tmp_path):
+    esperado = pp.carregar_autor_esperado(_raiz_autor(tmp_path, NOREPLY + "\n"))
+    avisos, bloqueios = pp.conferir_autor(esperado, NOREPLY, OUTRO)
+    assert not avisos and len(bloqueios) == 1 and "committer" in bloqueios[0]
+
+
+@pytest.mark.parametrize("conteudo", [None, "# só comentário\n\n"])
+def test_camada_de_autor_ausente_avisa_e_segue(tmp_path, conteudo):
+    esperado = pp.carregar_autor_esperado(_raiz_autor(tmp_path, conteudo))
+    assert esperado is None
+    avisos, bloqueios = pp.conferir_autor(esperado, OUTRO, OUTRO)
+    assert avisos and not bloqueios
+
+
+def test_camada_de_autor_com_duas_linhas_e_erro(tmp_path):
+    with pytest.raises(ValueError):
+        pp.carregar_autor_esperado(_raiz_autor(tmp_path, f"{NOREPLY}\n{OUTRO}\n"))

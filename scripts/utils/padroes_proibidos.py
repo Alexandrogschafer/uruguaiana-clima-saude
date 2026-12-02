@@ -24,6 +24,8 @@ RAIZ = Path(__file__).resolve().parents[2]
 ARQ_FORMAS = "config/padroes_proibidos_formas.txt"
 ARQ_ISENCOES = "config/padroes_proibidos_isencoes.txt"
 NOME_LITERAIS = "info/padroes_proibidos_literais.txt"
+# lote 149: e-mail esperado do autor e do committer, na mesma camada local (fora do git)
+NOME_AUTOR = "info/padroes_proibidos_autor.txt"
 SEVERIDADES = ("duro", "contextual")
 
 
@@ -75,6 +77,34 @@ def carregar_literais(raiz: Path = RAIZ, obrigatorio: bool = True) -> list[Padra
     if not padroes and obrigatorio:
         raise LiteraisAusentes(f"camada de literais ausente ou vazia: {arq}")
     return padroes
+
+
+def carregar_autor_esperado(raiz: Path = RAIZ) -> str | None:
+    """E-mail esperado do autor e do committer (camada local, lote 149); None se o arquivo faltar ou só tiver comentário."""
+    arq = caminho_literais(raiz).with_name(Path(NOME_AUTOR).name)
+    try:
+        linhas = arq.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return None
+    validas = [s.strip() for s in linhas if s.strip() and not s.strip().startswith("#")]
+    if len(validas) > 1:
+        raise ValueError(f"{arq}: esperada uma só linha com o e-mail")
+    return validas[0].lower() if validas else None
+
+
+def conferir_autor(esperado: str | None, email_autor: str, email_committer: str) -> tuple[list[str], list[str]]:
+    """(avisos, bloqueios) da conferência de identidade do commit.
+
+    Sem e-mail esperado (camada local ausente): só AVISA — travar o commit de quem acabou de clonar
+    seria pior que o problema. As mensagens nunca repetem o e-mail recusado (pode ser pessoal).
+    """
+    if esperado is None:
+        return ([f"conferência de autor DESLIGADA: {NOME_AUTOR} ausente ou vazio dentro de .git/"], [])
+    bloqueios = []
+    for papel, email in (("autor", email_autor), ("committer", email_committer)):
+        if email.strip().lower() != esperado:
+            bloqueios.append(f"e-mail do {papel} não é o noreply esperado (camada local {NOME_AUTOR})")
+    return ([], bloqueios)
 
 
 def carregar_formas(raiz: Path = RAIZ) -> list[Padrao]:

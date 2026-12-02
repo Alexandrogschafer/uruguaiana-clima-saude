@@ -16,7 +16,10 @@ trabalho). Regras:
   d) PDF, .qgz, .gpkg, .shp, .tif/.tiff, .zip (salvo EXCECOES_BINARIOS);
   e) arquivo > 5 MB (salvo EXCECOES_GRANDES);
   f) LITERAIS da camada local .git/info/padroes_proibidos_literais.txt (fora do
-     git), no caminho e no conteúdo, duros, sem isenção.
+     git), no caminho e no conteúdo, duros, sem isenção;
+  g) IDENTIDADE (lote 149): o e-mail do autor e o do committer têm de ser o
+     noreply guardado em .git/info/padroes_proibidos_autor.txt (camada local);
+     sem esse arquivo, avisa em destaque e segue.
 
 Sem o arquivo de literais (clone de terceiro, por exemplo), a trava AVISA em
 destaque e segue com as demais regras: falhar aberto aqui só perde uma
@@ -178,6 +181,34 @@ def alvos_revisao(rev, nomes):
         yield nome, (lambda n=nome: git("show", f"{rev}:{n}", binario=True)), tamanho
 
 
+def email_de_ident(ident):
+    """'Nome <email> 1700000000 -0300' -> 'email'."""
+    m = re.search(r"<([^>]*)>", ident)
+    return m.group(1) if m else ""
+
+
+def conferir_identidade(rev=None):
+    """Regra g. No commit: autor/committer que o git VAI usar (git var resolve config, ambiente e
+    --author). Em --commit <sha>: os do commit. Devolve o número de bloqueios."""
+    esperado = pp.carregar_autor_esperado(RAIZ)
+    if rev is None:
+        autor = email_de_ident(git("var", "GIT_AUTHOR_IDENT"))
+        committer = email_de_ident(git("var", "GIT_COMMITTER_IDENT"))
+    else:
+        autor, committer = git("log", "-1", "--format=%ae%n%ce", rev).splitlines()[:2]
+    avisos, bloqueios = pp.conferir_autor(esperado, autor, committer)
+    for a in avisos:
+        barra = "!" * 72
+        print(f"{barra}\npre-commit: AVISO — {a}.\n  O commit segue sem conferir o e-mail do autor."
+              f" Ver scripts/git_hooks/README_hooks.md.\n{barra}", file=sys.stderr)
+    for b in bloqueios:
+        print(f"pre-commit: BLOQUEADO — regra g) {b}. Corrija com\n"
+              "  git config --local user.email <noreply do GitHub>\n"
+              "  (e, se o autor veio de --author ou de GIT_AUTHOR_EMAIL/GIT_COMMITTER_EMAIL, corrija ali).",
+              file=sys.stderr)
+    return len(bloqueios)
+
+
 def main(argv):
     formas, isencoes, literais = carregar()
     if len(argv) >= 2 and argv[0] == "--commit":
@@ -190,7 +221,10 @@ def main(argv):
     else:
         alvos = alvos_stage()
 
-    bloqueios = 0
+    if argv[:1] == ["--todos"]:
+        bloqueios = 0  # conferência de árvore: não há commit cujo autor conferir
+    else:
+        bloqueios = conferir_identidade(argv[1] if argv[:1] == ["--commit"] else None)
     for nome, ler, tamanho in alvos:
         for regra in examinar(nome, ler, tamanho, formas, isencoes, literais):
             print(f"pre-commit: BLOQUEADO {nome} — regra {regra}", file=sys.stderr)

@@ -58,9 +58,44 @@ livro. A assimetria é proposital.
 | d | PDF, .qgz, .gpkg, .shp, .tif/.tiff, .zip, salvo exceção por caminho exato (`EXCECOES_BINARIOS`) |
 | e | arquivo maior que 5 MB, salvo exceção por caminho exato (`EXCECOES_GRANDES`) |
 | f | literais da camada A, no caminho e no conteúdo; a mensagem diz só a linha do arquivo local |
+| g | e-mail do **autor** ou do **committer** diferente do noreply do GitHub guardado em `.git/info/padroes_proibidos_autor.txt` (ver abaixo) |
 
 As listas de exceção de d/e foram tiradas do `git ls-files` em 2026-10-21 e
 estão vazias.
+
+## Regra g — e-mail do autor (lote 149)
+
+**O que faz.** Antes de cada commit, a trava pergunta ao git (`git var
+GIT_AUTHOR_IDENT` e `GIT_COMMITTER_IDENT`) qual autor e qual committer o commit
+vai levar — o que já resolve `user.email`, as variáveis `GIT_AUTHOR_EMAIL` /
+`GIT_COMMITTER_EMAIL` e `--author` — e recusa o commit se algum dos dois e-mails
+não for o esperado. A mensagem não repete o e-mail recusado. Em
+`--commit <sha>`, confere o autor e o committer daquele commit; em `--todos`,
+não confere (não há commit).
+
+**De onde vem o esperado.** De `.git/info/padroes_proibidos_autor.txt`, ao lado
+dos literais, na mesma camada local fora do git: uma linha com o e-mail noreply
+(`#` é comentário). Não fica no código nem no arquivo de literais (lá cada linha
+é termo proibido). Sem o arquivo, a regra **avisa em destaque e segue**, como a
+camada A na trava: travar o commit de quem acabou de clonar seria pior que o
+problema. Num clone novo, criar o arquivo e fixar a configuração local:
+
+```bash
+git config --local user.email <noreply do GitHub>
+git config --local user.name  "<nome>"
+git config --local user.email > .git/info/padroes_proibidos_autor.txt
+```
+
+**Por que existe.** Configuração do git se perde (basta clonar de novo ou cair
+no nível global de outra máquina), e e-mail pessoal em autor de commit fica
+público com o push. A configuração local é a primeira camada; a trava é a
+segunda, porque roda em todo commit.
+
+**O que não alcança.** O histórico já publicado: os commits de julho e agosto
+de 2026 com e-mail pessoal no autor ficam como estão (decisão de 02/12/2026,
+sem reescrita). A regra também não roda com `git commit --no-verify`, nem nos
+commits que o git cria sem passar pelo gancho pre-commit (rebase, cherry-pick,
+`git commit-tree`).
 
 ## Conferência sem commitar
 
