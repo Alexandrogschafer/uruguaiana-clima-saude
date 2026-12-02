@@ -14,7 +14,9 @@ Passos (na ordem; cada um contado no registro):
      (lista explícita LICENCAS; nenhuma licença inventada, nenhuma ausência vira permissão);
   5. junção de linhas com o MESMO texto de Fonte e de Licença (depois da grafia única de NOMES_UNICOS): Recorte e Período
      concatenados com "; " na ordem do catálogo, sem repetir valor; Acesso = a data mais recente;
-  6. datas em dd/mm/aaaa (mês sem dia: mm/aaaa), também no meio das células; intervalo só de anos com travessão.
+  6. datas em dd/mm/aaaa (mês sem dia: mm/aaaa), também no meio das células; intervalo só de anos com travessão;
+  7. voz do livro (lote 150): sai a cronologia do projeto (equipe, responsável, decisão interna, data de adoção, lote),
+     fica a substância; o que sobrar dela barra a geração.
 Ordem final: alfabética por Fonte, sem distinguir acento nem maiúscula.
 
 Nunca lê data/campo/ nem data/auditoria_cnes/.
@@ -96,6 +98,11 @@ TROCAS = {
         [("(ver copyright.txt da pasta)", "(conforme o aviso de direitos autorais que acompanha os arquivos)")],
     ("IBGE — Base de Faces de Logradouros, versão Censo Demográfico 2022 (arquivo da UF: RS_faces_de_logradouros_2022_shp.zip)", "fonte"):
         [("(arquivo da UF: RS_faces_de_logradouros_2022_shp.zip)", "(arquivo do Rio Grande do Sul)")],
+    # lote 150: o livro diz o limite (a subversão não se recupera do arquivo), não o que a página exibia em tal dia nem
+    # quando o arquivo foi baixado (a data de acesso tem coluna própria)
+    ("Natural Earth 1:10m v5 — países e localidades", "resolucao_temporal"):
+        [("; a página da fonte exibe, em 2026-12-01, países 5.1.1 e localidades 5.1.2; o arquivo baixado em 2026-11-08 "
+          "não guarda a subversão", "; a subversão exata do arquivo usado não é recuperável do próprio arquivo")],
     ("BR-DWGD v3.2.4 — dados observados de entrada (observed_data/Tmax.npz, Xavier et al., UFES/UTexas)", "fonte"):
         [("(observed_data/Tmax.npz, Xavier et al., UFES/UTexas)", "de Tmax (Xavier et al., UFES/UTexas)")],
     ("Portal da Prefeitura de Uruguaiana — legislação (decretos)", "resolucao_temporal"):
@@ -188,6 +195,40 @@ FUSOES_MANUAIS = [
              "e as UFs e municípios do RS para o contexto regional (2026-11-08)"},
 ]
 JUNCOES_ESPERADAS = ["Mapa 10", "Mapa 13", "OpenStreetMap (via Overpass API)", "Base Hidrográfica Ottocodificada", "Landsat Collection 2"]
+
+# ---------------------------------------------------------------- 7. voz do livro (lote 150)
+# O livro declara limite de método e nunca a cronologia do projeto. O catálogo é artefato de projeto e fala de equipe,
+# responsável, decisão interna, data de adoção e lote; o apêndice não. Aplicado a toda célula, depois das reescritas
+# (datas já em dd/mm/aaaa). Primeiro a lista nomeada (só onde o sentido muda, não só some), depois as regras gerais.
+DATA_BR = r"\d{2}/\d{2}/\d{4}"
+VOZ_LISTA = [
+    # "adotada pelo projeto desde <data>": a data é de adoção interna; o que o leitor precisa é que o livro usa esta fonte
+    (re.compile(rf"adotada pelo projeto desde {DATA_BR}"), "adotada neste livro"),
+]
+VOZ_REGRAS = [
+    # sufixo "(lote N)" / "(rodada N)": registro de trabalho
+    (re.compile(r"\s*\((?:lotes?|rodadas?) [^()]*\)"), ""),
+    # "(decisão do responsável de <data>)": decisão interna datada; a liberação em si fica no texto
+    (re.compile(rf"\s*\(decisão d[oa] responsável(?: de {DATA_BR})?\)"), ""),
+    # "do projeto", "pelo projeto", "pela equipe do projeto" em posição de adjunto: o sujeito é o livro, implícito
+    (re.compile(r"\s+(?:pela equipe d[oa] |pel[oa] |d[oa] )projeto\b"), ""),
+]
+# marcas que não podem sobrar (sensível a maiúscula: "Rendimento do Responsável" é variável do IBGE e "responsável ANA"
+# é atribuição da fonte, e nenhum dos dois casa)
+CRONOLOGIA = re.compile(r"\bprojeto\b|\bequipe\b|\blotes? \d|\brodadas?\b|decisão d[oa] responsável|"
+                        r"\bd[oa] responsável\b|adotad[ao] pel[oa]|\(lotes?\b")
+
+
+def voz_do_livro(texto: str) -> str:
+    """Tira do texto a cronologia do projeto (lista nomeada, depois regras gerais); a substância fica."""
+    for rx, novo in VOZ_LISTA + VOZ_REGRAS:
+        texto = rx.sub(novo, texto)
+    return texto
+
+
+def marcas_de_cronologia(texto: str) -> list[str]:
+    return [m.group(0) for m in CRONOLOGIA.finditer(texto)]
+
 
 # ---------------------------------------------------------------- jargão que não pode sobrar
 JARGAO = re.compile(r"\bgit\b|script|pipeline|rodada|\blote\b|osmnx|\bAOI\b|(?<![A-Za-z])data/|(?<![A-Za-z])docs/|"
@@ -431,6 +472,17 @@ def main() -> None:
         t.at[sel[0], col] = novo
     reg["sem_acesso"] = t.loc[t["Acesso"] == "não registrada", "fonte"].tolist()
 
+    # 7. voz do livro (lote 150)
+    reg["voz_do_livro"] = []
+    for i in t.index:
+        for col in COLS:
+            antes = t.at[i, col]
+            depois = voz_do_livro(antes)
+            if depois != antes:
+                reg["voz_do_livro"].append({"fonte": t.at[i, "fonte"] if col != "fonte" else antes,
+                                            "coluna": COLS[col], "antes": antes, "depois": depois})
+                t.at[i, col] = depois
+
     # conferências finais
     for i in t.index:
         for col in COLS:
@@ -442,6 +494,9 @@ def main() -> None:
             if achou:
                 # sem trecho nem termo na mensagem: o rótulo de literal diz só a linha do arquivo local
                 raise SystemExit(f"termo proibido ({', '.join(achou)}) na coluna {COLS[col]}, linha {i} do catálogo")
+            marcas = marcas_de_cronologia(v)
+            if marcas:
+                raise SystemExit(f"cronologia de projeto no apêndice: {marcas} em {v[:100]}")
             if "…" in v:
                 raise SystemExit(f"reticências: {v[:80]}")
             if re.search(r"\b(19|20)\d{2}-\d{2}-\d{2}\b", sem_versoes(v)[0]):
