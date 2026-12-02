@@ -97,6 +97,13 @@ TROCAS = {
           "serviços de mapas de manchas de inundação (seção de hidrologia do servidor de mapas do SGB)")],
     ("Copernicus Emergency Management Service — GloFAS, Global river flood hazard maps v2.1.2 (JRC Data Store)", "licenca"):
         [("(ver copyright.txt da pasta)", "(conforme o aviso de direitos autorais que acompanha os arquivos)")],
+    # lote 154: licença declarada sai como "sigla e versão (de onde vem; condição)", a forma das demais CC do apêndice
+    # ("CC BY 4.0 (conforme o aviso …)"); o catálogo escreve a procedência depois de vírgula
+    ("SEMA-RS, Departamento de Recursos Hídricos e Saneamento (DRHS/DIPLA): Bacias Hidrográficas do RS (25 unidades de "
+     "planejamento, G010–U110) e Município por Bacia Hidrográfica (cruzamento dos limites municipais com as bacias), na IEDE-RS",
+     "licenca"):
+        [("CC BY-NC 4.0, declarada pela SEMA-RS no portal da IEDE-RS (uso não comercial, com crédito)",
+          "CC BY-NC 4.0 (declarada pela SEMA-RS no portal da IEDE-RS; uso não comercial, com crédito)")],
     ("IBGE — Base de Faces de Logradouros, versão Censo Demográfico 2022 (arquivo da UF: RS_faces_de_logradouros_2022_shp.zip)", "fonte"):
         [("(arquivo da UF: RS_faces_de_logradouros_2022_shp.zip)", "(arquivo do Rio Grande do Sul)")],
     # lote 150: o livro diz o limite (a subversão não se recupera do arquivo), não o que a página exibia em tal dia nem
