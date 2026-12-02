@@ -103,8 +103,6 @@ TROCAS = {
     ("Natural Earth 1:10m v5 — países e localidades", "resolucao_temporal"):
         [("; a página da fonte exibe, em 2026-12-01, países 5.1.1 e localidades 5.1.2; o arquivo baixado em 2026-11-08 "
           "não guarda a subversão", "; a subversão exata do arquivo usado não é recuperável do próprio arquivo")],
-    ("BR-DWGD v3.2.4 — dados observados de entrada (observed_data/Tmax.npz, Xavier et al., UFES/UTexas)", "fonte"):
-        [("(observed_data/Tmax.npz, Xavier et al., UFES/UTexas)", "de Tmax (Xavier et al., UFES/UTexas)")],
     ("Portal da Prefeitura de Uruguaiana — legislação (decretos)", "resolucao_temporal"):
         [("são de carga em lote: 23/04/2019", "são a da carga conjunta no sistema: 23/04/2019")],
     ("Atlas Digital de Desastres no Brasil — Sedec/MIDR e Ceped/UFSC (base consolidada)", "resolucao_espacial"):
