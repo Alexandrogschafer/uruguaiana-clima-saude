@@ -6,7 +6,8 @@
      literal recebe só o número da linha do arquivo local.
   B) FORMAS — arquivo versionado config/padroes_proibidos_formas.txt
      (severidade <TAB> rótulo <TAB> regex), com a tabela de isenção das formas
-     contextuais em config/padroes_proibidos_isencoes.txt.
+     contextuais em config/padroes_proibidos_isencoes.txt — POR COLUNA de CSV
+     (caminho <TAB> coluna), nunca por arquivo inteiro (lote 148).
 
 Usado pela trava pré-commit (scripts/git_hooks/pre-commit) e pelo apêndice A do
 livro (scripts/livro/apendice_a.py). Os dois tratam a falta da camada A de modo
@@ -92,10 +93,50 @@ def carregar_formas(raiz: Path = RAIZ) -> list[Padrao]:
     return padroes
 
 
-def carregar_isencoes(raiz: Path = RAIZ) -> set[str]:
+def carregar_isencoes(raiz: Path = RAIZ) -> dict[str, set[str]]:
+    """Isenção POR COLUNA: {caminho de CSV: {colunas isentas das formas contextuais}}.
+
+    Cada linha do arquivo é ``caminho<TAB>coluna``. Linha só com caminho (isenção do
+    arquivo inteiro) é recusada: a exceção é por campo nomeado, nunca por arquivo.
+    """
     arq = raiz / ARQ_ISENCOES
-    return {l.strip() for l in arq.read_text(encoding="utf-8").splitlines()
-            if l.strip() and not l.lstrip().startswith("#")}
+    isencoes: dict[str, set[str]] = {}
+    for n, linha in enumerate(arq.read_text(encoding="utf-8").splitlines(), 1):
+        if not linha.strip() or linha.lstrip().startswith("#"):
+            continue
+        partes = [x.strip() for x in linha.split("\t")]
+        if len(partes) != 2 or not all(partes) or not partes[0].endswith(".csv"):
+            raise ValueError(f"{ARQ_ISENCOES}, linha {n}: esperado caminho.csv<TAB>coluna "
+                             "(isenção de arquivo inteiro não é aceita)")
+        isencoes.setdefault(partes[0], set()).add(partes[1])
+    return isencoes
+
+
+def texto_sem_colunas(texto: str, colunas: set[str]) -> str | None:
+    """O CSV com as colunas isentas esvaziadas, para conferir as formas contextuais no resto.
+
+    Devolve None se o texto não se lê como CSV (aí quem chama confere o texto inteiro, sem
+    isenção). Coluna isenta que não existe no cabeçalho é erro de configuração: ValueError.
+    """
+    import csv
+    import io
+    try:
+        linhas = list(csv.reader(io.StringIO(texto)))
+    except csv.Error:
+        return None
+    if not linhas:
+        return texto
+    cabecalho = linhas[0]
+    faltam = colunas - set(cabecalho)
+    if faltam:
+        raise ValueError(f"coluna isenta ausente do cabeçalho: {sorted(faltam)}")
+    idx = {i for i, c in enumerate(cabecalho) if c in colunas}
+    saida = io.StringIO()
+    w = csv.writer(saida, lineterminator="\n")
+    w.writerow(cabecalho)
+    for linha in linhas[1:]:
+        w.writerow(["" if i in idx else v for i, v in enumerate(linha)])
+    return saida.getvalue()
 
 
 def violacoes(texto: str, padroes: list[Padrao], isento: bool = False) -> list[str]:

@@ -1,11 +1,11 @@
-# Trava pré-commit: caminhos ISENTOS das formas CONTEXTUAIS de
-# config/padroes_proibidos_formas.txt (lote 125). Um caminho exato por linha,
-# relativo à raiz do repositório.
+# Trava pré-commit: COLUNAS de CSV isentas das formas CONTEXTUAIS de
+# config/padroes_proibidos_formas.txt. Uma isenção por linha: caminho<TAB>coluna,
+# caminho exato relativo à raiz. Isenção de arquivo inteiro não é aceita (lote 148;
+# até o lote 147 a isenção era por arquivo).
 #
-# São os arquivos que existem para listar obra de terceiros (referências
-# bibliográficas, procedência de método). Neles as formas DURAS e os literais
-# locais continuam valendo integralmente. Os documentos do livro não são
-# versionados; se um arquivo de referências do livro entrar no git, acrescentá-lo aqui.
-data/catalogo_fontes.csv
-docs/documentos/lista_de_fontes.csv
-docs/documentos/manifesto_documentos.csv
+# Só colunas que guardam dado bibliográfico de TERCEIRO (título, periódico, fonte).
+# As outras colunas do mesmo arquivo seguem conferidas; formas duras, literais
+# locais, CPF e telefone valem também nestas colunas.
+data/catalogo_fontes.csv	fonte
+docs/documentos/lista_de_fontes.csv	referencia
+docs/documentos/manifesto_documentos.csv	referencia

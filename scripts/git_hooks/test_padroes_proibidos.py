@@ -45,7 +45,7 @@ def test_duro_barra_mesmo_isento(texto):
     "carta ao " + "editor",
     "versão do manus" + "crito",
 ])
-def test_contextual_barra_fora_da_isencao_e_passa_na_isencao(texto):
+def test_contextual_barra_e_isento_ignora(texto):
     assert casa(texto)
     assert not casa(texto, isento=True)
 
@@ -100,7 +100,42 @@ def test_literal_casa_sem_revelar_termo_e_ignora_isencao(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="sem git")
-def test_isencoes_sao_arquivos_rastreados():
+def test_isencoes_sao_colunas_de_csv_rastreados():
     rastreados = set(subprocess.run(["git", "ls-files"], cwd=RAIZ, capture_output=True,
                                     text=True, check=True).stdout.split())
-    assert pp.carregar_isencoes(RAIZ) <= rastreados
+    isencoes = pp.carregar_isencoes(RAIZ)
+    assert isencoes and set(isencoes) <= rastreados
+    for caminho, colunas in isencoes.items():
+        cabecalho = (RAIZ / caminho).read_text(encoding="utf-8").splitlines()[0].split(",")
+        assert colunas <= set(cabecalho), caminho
+
+
+def test_isencao_de_arquivo_inteiro_e_recusada(tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / pp.ARQ_ISENCOES).write_text("docs/x.csv\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        pp.carregar_isencoes(tmp_path)
+
+
+CONTEXTUAL = "texto sub" + "metido à revista"
+CSV_ISENTO = ("id,referencia,observacao\n"
+              f'1,"{CONTEXTUAL}",nada\n')
+CSV_FORA = ("id,referencia,observacao\n"
+            f'1,nada,"{CONTEXTUAL}"\n')
+CONTEXTUAIS = [p for p in FORMAS if p.severidade == "contextual"]
+
+
+def test_contextual_passa_so_na_coluna_isenta():
+    assert not pp.violacoes(pp.texto_sem_colunas(CSV_ISENTO, {"referencia"}), CONTEXTUAIS)
+    assert pp.violacoes(pp.texto_sem_colunas(CSV_FORA, {"referencia"}), CONTEXTUAIS)
+
+
+def test_duro_na_coluna_isenta_continua_barrando():
+    texto = "id,referencia\n" + '1,"dados em /ho' + 'me/fulano/x"\n'
+    duras = [p for p in FORMAS if p.severidade == "duro"]
+    assert pp.violacoes(texto, duras)  # a trava confere duras no texto inteiro
+
+
+def test_coluna_isenta_ausente_e_erro():
+    with pytest.raises(ValueError):
+        pp.texto_sem_colunas("id,titulo\n1,x\n", {"referencia"})

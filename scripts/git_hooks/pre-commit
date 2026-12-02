@@ -8,9 +8,10 @@ trabalho). Regras:
   b) FORMAS de config/padroes_proibidos_formas.txt (versionado), no conteúdo de
      qualquer arquivo de texto:
        duro        caminho local, credencial — sem isenção possível;
-       contextual  frase de processo editorial — barra em todo lugar, menos nos
-                   caminhos de config/padroes_proibidos_isencoes.txt (listas de
-                   obra de terceiros); também vale no caminho do arquivo;
+       contextual  frase de processo editorial — barra em todo lugar, menos nas
+                   COLUNAS de CSV nomeadas em config/padroes_proibidos_isencoes.txt
+                   (campo que guarda referência bibliográfica de terceiro); vale
+                   também no caminho do arquivo, sem isenção;
   c) texto com padrão de CPF; em CSV/GeoJSON, telefone com DDD 53;
   d) PDF, .qgz, .gpkg, .shp, .tif/.tiff, .zip (salvo EXCECOES_BINARIOS);
   e) arquivo > 5 MB (salvo EXCECOES_GRANDES);
@@ -111,7 +112,6 @@ def examinar(caminho, ler_conteudo, tamanho, formas, isencoes, literais):
     """Devolve a lista de regras violadas pelo arquivo (sem o trecho)."""
     regras = []
     baixo = caminho.lower()
-    isento = caminho in isencoes
     if baixo.startswith(PASTAS_PROIBIDAS):
         regras.append("a) pasta de dado pessoal (campo/auditoria)")
     if baixo.endswith(EXT_BINARIAS) and caminho not in EXCECOES_BINARIOS:
@@ -122,14 +122,38 @@ def examinar(caminho, ler_conteudo, tamanho, formas, isencoes, literais):
     caminho_palavras = re.sub(r"[_\-./]", " ", caminho)
     if pp.violacoes(caminho_palavras, literais):
         regras.append("f) literal local no caminho")
-    for r in pp.violacoes(caminho_palavras, [p for p in formas if p.severidade == "contextual"], isento):
+    contextuais = [p for p in formas if p.severidade == "contextual"]
+    duras = [p for p in formas if p.severidade == "duro"]
+    for r in pp.violacoes(caminho_palavras, contextuais):
         regras.append(f"b) forma contextual no caminho ({r})")
 
     conteudo = ler_conteudo()
     if b"\0" in conteudo[:8000]:
         return regras  # binário: sem regra de texto
     texto = conteudo.decode("utf-8", "replace")
-    for r in pp.violacoes(texto, formas, isento):
+    # Exceção POR CAMPO (lote 148). Por que existe: catálogo de fontes e listas de documentos
+    # guardam, em colunas próprias, título e periódico de obra de TERCEIROS (fontes do livro),
+    # e um título publicado pode conter vocabulário editorial sem ser processo deste projeto.
+    # Só as colunas nomeadas em config/padroes_proibidos_isencoes.txt saem da checagem, e só
+    # das formas CONTEXTUAIS; as demais colunas do mesmo arquivo e todos os outros arquivos
+    # seguem conferidos. Formas duras, literais locais, CPF e telefone valem no texto inteiro,
+    # inclusive na coluna isenta.
+    # Risco que a exceção NÃO cobre: frase de processo editorial DESTE projeto escrita dentro de
+    # uma coluna isenta (ex.: alguém anotar, no campo de referência, que um texto do projeto foi
+    # enviado a um periódico) passa sem aviso. A defesa ali é o literal local (nomes de outros
+    # projetos e periódicos do projeto), que não tem isenção, e a revisão humana do diff.
+    texto_ctx = texto
+    if caminho in isencoes:
+        try:
+            texto_ctx = pp.texto_sem_colunas(texto, isencoes[caminho])
+        except ValueError as err:
+            regras.append(f"b) isenção mal configurada ({err})")
+            texto_ctx = None
+        if texto_ctx is None:  # não se lê como CSV: sem isenção
+            texto_ctx = texto
+    for r in pp.violacoes(texto, duras):
+        regras.append(f"b) forma proibida no conteúdo ({r})")
+    for r in pp.violacoes(texto_ctx, contextuais):
         regras.append(f"b) forma proibida no conteúdo ({r})")
     if baixo.endswith(EXT_TEXTO):
         if RE_CPF.search(texto):

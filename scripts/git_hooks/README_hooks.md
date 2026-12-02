@@ -21,15 +21,18 @@ seguinte sem reinstalar (lote 125). Ele **não** cria o arquivo de literais
 |---|---|---|---|
 | A, literais | `.git/info/padroes_proibidos_literais.txt` | **não** | termos sensíveis, um regex por linha (`#` é comentário). O conteúdo não se copia para arquivo versionado, log, relatório nem mensagem de erro |
 | B, formas | `config/padroes_proibidos_formas.txt` | sim | formas inócuas em si: caminho de pasta pessoal, atribuição de credencial e formatos de chave, frases de processo editorial |
-| isenções | `config/padroes_proibidos_isencoes.txt` | sim | caminhos isentos das formas **contextuais** |
+| isenções | `config/padroes_proibidos_isencoes.txt` | sim | **colunas** de CSV (`caminho<TAB>coluna`) isentas das formas **contextuais**; isenção de arquivo inteiro é recusada (lote 148) |
 
 Severidade:
 
 - **duro**: literais, formas de caminho e de credencial. Barram sempre, em
   qualquer arquivo de texto, sem isenção.
 - **contextual**: frases de processo editorial. Barram em todo lugar, menos
-  nos arquivos que existem para listar obra de terceiros (catálogo de fontes e
-  listas de documentos). Neles o duro continua valendo.
+  nas colunas que guardam referência bibliográfica de terceiro (`fonte` do
+  catálogo de fontes; `referencia` das listas de documentos). As outras colunas
+  desses arquivos seguem conferidas, e o duro vale também nas colunas isentas.
+  Risco não coberto: frase de processo editorial deste projeto escrita dentro
+  de uma coluna isenta passa; a defesa ali é o literal local e a leitura do diff.
 
 Vocabulário solto de bibliografia (nome de revista, a palavra "artigo" etc.)
 não é bloqueado: citação de obra publicada por terceiros é procedência de
