@@ -133,6 +133,8 @@ LICENCAS = {
     "dados abertos (cadastro público, sem licença explícita)": "não declarada pela fonte (dados abertos; cadastro público)",
     "dados públicos do CNES com revisão local (sem licença explícita)": "não declarada pela fonte (dados públicos do CNES com revisão local)",
     "dados públicos do SGB (sem licença explícita)": "não declarada pela fonte (dados públicos do SGB)",
+    "documento público de órgão federal (sem licença explícita)":
+        "não declarada pela fonte (documento público de órgão federal)",
     "documento público do INA (licença não informada no arquivo)": "não declarada pela fonte (documento público do INA)",
     "conteúdo público do portal municipal (sem licença declarada); só agregados no produto":
         "não declarada pela fonte (conteúdo público do portal municipal; só dados agregados usados)",
