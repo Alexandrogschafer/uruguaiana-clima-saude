@@ -16,7 +16,8 @@ Passos (na ordem; cada um contado no registro):
      concatenados com "; " na ordem do catálogo, sem repetir valor; Acesso = a data mais recente;
   6. datas em dd/mm/aaaa (mês sem dia: mm/aaaa), também no meio das células; intervalo só de anos com travessão;
   7. voz do livro (lote 150): sai a cronologia do projeto (equipe, responsável, decisão interna, data de adoção, lote),
-     fica a substância; o que sobrar dela barra a geração.
+     fica a substância; o que sobrar dela barra a geração. Lote 152: "pendente"/"pendência" (estado do trabalho) entram
+     na mesma regra, pela lista nomeada, com fronteira de palavra ("independente" do glossário não casa).
 Ordem final: alfabética por Fonte, sem distinguir acento nem maiúscula.
 
 Nunca lê data/campo/ nem data/auditoria_cnes/.
@@ -202,6 +203,17 @@ DATA_BR = r"\d{2}/\d{2}/\d{4}"
 VOZ_LISTA = [
     # "adotada pelo projeto desde <data>": a data é de adoção interna; o que o leitor precisa é que o livro usa esta fonte
     (re.compile(rf"adotada pelo projeto desde {DATA_BR}"), "adotada neste livro"),
+    # lote 152: "pendente" diz quem está esperando o quê (o estado do trabalho); o livro diz o fato: a autorização
+    # não foi obtida. Os padrões têm fronteira de palavra para não alcançar "independente"/"Dependência" do glossário.
+    # AIMON (UFSM 2017) e RIGHI (UFRGS 2016): licença de obra acadêmica
+    (re.compile(r"\bautorização do autor pendente\b"), "autorização do autor não obtida"),
+    # Defesa Civil do RS, previsão de eventos hidrológicos críticos: o "do autor" não existe aqui, a regra acima não casa
+    (re.compile(r"\bautorização pendente\b"), "autorização não obtida"),
+    # MapBiomas Coleções 10 e 11 via GEE: a divergência é entre dois textos da fonte (o fact sheet, citado antes na
+    # célula, e a página geral de termos); "não lida" e "pendente" falavam do trabalho. "fact sheet" com a grafia da
+    # própria célula. O "nesta rodada" do catálogo já saiu na limpeza (passo 3, TROCAS).
+    (re.compile(r"\(não lida; divergência pendente\)"),
+     "(termos gerais não lidos; divergência entre o fact sheet e os termos)"),
 ]
 VOZ_REGRAS = [
     # sufixo "(lote N)" / "(rodada N)": registro de trabalho
@@ -214,7 +226,10 @@ VOZ_REGRAS = [
 # marcas que não podem sobrar (sensível a maiúscula: "Rendimento do Responsável" é variável do IBGE e "responsável ANA"
 # é atribuição da fonte, e nenhum dos dois casa)
 CRONOLOGIA = re.compile(r"\bprojeto\b|\bequipe\b|\blotes? \d|\brodadas?\b|decisão d[oa] responsável|"
-                        r"\bd[oa] responsável\b|adotad[ao] pel[oa]|\(lotes?\b")
+                        r"\bd[oa] responsável\b|adotad[ao] pel[oa]|\(lotes?\b|"
+                        # lote 152: estado do trabalho; fronteira de palavra para não casar com "independente(s)" e
+                        # "Dependência", que o glossário usa
+                        r"\bpendentes?\b|\bpendências?\b")
 
 
 def voz_do_livro(texto: str) -> str:
